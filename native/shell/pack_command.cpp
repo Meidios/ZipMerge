@@ -3,6 +3,7 @@
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <wrl.h>
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -46,7 +47,7 @@ static HRESULT selectedPaths(IShellItemArray* items, std::vector<fs::path>& path
 
 // A delete-on-close file carries the UTF-16 selection through a single inherited
 // handle. It survives startup and is cleaned up even if either process exits early.
-static HRESULT launchPack(const std::wstring& exe, std::wstring command,
+static HRESULT launchSelection(const std::wstring& exe, std::wstring command,
                           const std::vector<fs::path>& paths) {
     STARTUPINFOEXW startup{};
     startup.StartupInfo.cb = sizeof(STARTUPINFOW);
@@ -170,7 +171,7 @@ public:
             const auto exe = setting(L"Application");
             auto command = setting(L"PackCommand");
             if (exe.empty() || command.empty()) return E_UNEXPECTED;
-            return launchPack(exe, command, paths);
+            return launchSelection(exe, command, paths);
         });
     }
     IFACEMETHODIMP GetCanonicalName(GUID* id) override { *id = __uuidof(PackCommand); return S_OK; }
@@ -180,6 +181,88 @@ public:
 };
 
 CoCreatableClass(PackCommand);
+
+// Explorer puts the focused context-menu item first in its filesystem selection.
+template<class Command> class ExtractCommand :
+    public RuntimeClass<RuntimeClassFlags<ClassicCom>, IExplorerCommand> {
+
+    bool accepts(const std::vector<fs::path>& paths) {
+        if (paths.empty() || (Command::multipleOnly && paths.size() < 2)) return false;
+        const auto suffixes = setting(L"ArchiveSuffixes");
+        return std::all_of(paths.begin(), paths.end(), [&](const fs::path& path) {
+            const auto name = path.filename().native();
+            size_t start = 0;
+            while (start < suffixes.size()) {
+                size_t end = suffixes.find(L'|', start);
+                if (end == std::wstring::npos) end = suffixes.size();
+                const auto length = end - start;
+                if (length && name.size() >= length &&
+                    CompareStringOrdinal(name.data() + name.size() - length, static_cast<int>(length),
+                        suffixes.data() + start, static_cast<int>(length), TRUE) == CSTR_EQUAL) {
+                    const auto attrs = fileAttributes(path);
+                    return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+                }
+                start = end + 1;
+            }
+            return false;
+        });
+    }
+public:
+    IFACEMETHODIMP GetTitle(IShellItemArray*, PWSTR* title) override {
+        *title = nullptr;
+        return guarded([&]() { return SHStrDupW(setting(Command::mode).c_str(), title); });
+    }
+    IFACEMETHODIMP GetIcon(IShellItemArray*, PWSTR* icon) override {
+        *icon = nullptr;
+        return guarded([&]() { return SHStrDupW(setting(L"Icon").c_str(), icon); });
+    }
+    IFACEMETHODIMP GetState(IShellItemArray* items, BOOL, EXPCMDSTATE* state) override {
+        *state = ECS_HIDDEN;
+        return guarded([&]() {
+            std::vector<fs::path> paths;
+            if (SUCCEEDED(selectedPaths(items, paths)) && accepts(paths)) *state = ECS_ENABLED;
+            return S_OK;
+        });
+    }
+    IFACEMETHODIMP Invoke(IShellItemArray* items, IBindCtx*) override {
+        return guarded([&]() -> HRESULT {
+            std::vector<fs::path> paths;
+            HRESULT hr = selectedPaths(items, paths);
+            if (FAILED(hr)) return hr;
+            if (!accepts(paths)) return E_INVALIDARG;
+            auto command = setting(L"ExtractCommand");
+            const auto exe = setting(L"Application");
+            if (exe.empty() || command.empty()) return E_UNEXPECTED;
+            return launchSelection(exe, command + L" " + Command::mode, paths);
+        });
+    }
+    IFACEMETHODIMP GetCanonicalName(GUID* id) override { *id = __uuidof(Command); return S_OK; }
+    IFACEMETHODIMP GetFlags(EXPCMDFLAGS* flags) override { *flags = ECF_DEFAULT; return S_OK; }
+    IFACEMETHODIMP GetToolTip(IShellItemArray*, PWSTR* tip) override { *tip = nullptr; return E_NOTIMPL; }
+    IFACEMETHODIMP EnumSubCommands(IEnumExplorerCommand** items) override { *items = nullptr; return E_NOTIMPL; }
+};
+
+class __declspec(uuid("97AD9070-79BE-4BDE-B34E-9C098B3D31BF")) ExtractSeparate final :
+    public ExtractCommand<ExtractSeparate> {
+public:
+    static constexpr auto mode = L"separate";
+    static constexpr bool multipleOnly = true;
+};
+class __declspec(uuid("40461F2D-6C52-4B11-B306-AE29ADF6888F")) ExtractUnified final :
+    public ExtractCommand<ExtractUnified> {
+public:
+    static constexpr auto mode = L"unified";
+    static constexpr bool multipleOnly = true;
+};
+class __declspec(uuid("A2CB15F1-E47F-49C6-9AAA-2CC9771DF72C")) ExtractChoose final :
+    public ExtractCommand<ExtractChoose> {
+public:
+    static constexpr auto mode = L"choose";
+    static constexpr bool multipleOnly = false;
+};
+CoCreatableClass(ExtractSeparate);
+CoCreatableClass(ExtractUnified);
+CoCreatableClass(ExtractChoose);
 
 STDAPI DllGetClassObject(REFCLSID id, REFIID iid, void** object) {
     return Module<InProc>::GetModule().GetClassObject(id, iid, object);

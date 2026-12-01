@@ -47,7 +47,12 @@ LEGACY_PACK_CLSID = "{785B95F6-22B9-42BE-AC96-3F6F14720D9A}"
 MENU_ADD_TO_SESSION = "添加到当前合并会话"
 MENU_OPEN_WITH = "用 ZipMerge 打开"
 MENU_EXTRACT_HERE = "解压到此处"
-MENU_COMPRESS_HERE = "用 ZipMerge 打包为 ZIP"
+MENU_COMPRESS_HERE = "打包为 ZIP"
+EXTRACT_COMMANDS = (
+    ("separate", "ZipMerge.ExtractSeparate", "{97AD9070-79BE-4BDE-B34E-9C098B3D31BF}", "解压到单独目录"),
+    ("unified", "ZipMerge.ExtractUnified", "{40461F2D-6C52-4B11-B306-AE29ADF6888F}", "解压到统一目录"),
+    ("choose", "ZipMerge.ExtractTo", "{A2CB15F1-E47F-49C6-9AAA-2CC9771DF72C}", "解压到..."),
+)
 
 APP_DESCRIPTION = "多压缩包合并工作台"
 
@@ -134,6 +139,10 @@ def command_key(parent: str) -> str:
 
 def compress_here_key(prefix: str = "") -> str:
     return _under(prefix, rf"{_CLASSES}\AllFilesystemObjects\shell\{COMPRESS_HERE_KEY}")
+
+
+def selection_menu_key(verb: str, prefix: str = "") -> str:
+    return _under(prefix, rf"{_CLASSES}\AllFilesystemObjects\shell\{verb}")
 
 
 def legacy_compress_here_keys(prefix: str = "") -> tuple[str, str]:
@@ -434,14 +443,13 @@ class ShellIntegration:
         self.settings.sync()
         return True
 
-    def _install_compress_menu(self, written: list[str]) -> None:
-        dll = app_root() / ("shell" if is_frozen() else "build/shell") / "ZipMergeShell-v2.dll"
+    def _install_compress_menu(self, dll: Path, written: list[str]) -> None:
         dynamic = dll.is_file()
         if dynamic:
             cls = pack_class_key(self.prefix)
             self._write(cls, "Application", str(self._executable), written)
             self._write(cls, "PackCommand", self.command("--compress-here"), written)
-            self._write(cls, "TitleFormat", tr("用 ZipMerge 打包为 {0}"), written)
+            self._write(cls, "TitleFormat", tr("打包为 {0}"), written)
             self._write(cls, "Icon", self._icon(), written)
             self._write(cls + r"\InprocServer32", "", str(dll), written)
             self._write(cls + r"\InprocServer32", "ThreadingModel", "Apartment", written)
@@ -473,7 +481,27 @@ class ShellIntegration:
         written: list[str],
     ) -> None:
         """同步右键菜单；文件型菜单覆盖受支持格式，与关联勾选集合解耦。"""
-        self._install_compress_menu(written)
+        dll = app_root() / ("shell" if is_frozen() else "build/shell") / "ZipMergeShell-v3.dll"
+        self._install_compress_menu(dll, written)
+        shared = pack_class_key(self.prefix)
+        if extract_here and dll.is_file():
+            self._write(shared, "ArchiveSuffixes", "|".join(extensions), written)
+            self._write(shared, "ExtractCommand", self.command("--shell-extract"), written)
+        for mode, verb, clsid, title in EXTRACT_COMMANDS:
+            key = selection_menu_key(verb, self.prefix)
+            cls = pack_class_key(self.prefix, clsid)
+            if extract_here and dll.is_file():
+                self._write(shared, mode, tr(title), written)
+                self._write(cls + r"\InprocServer32", "", str(dll), written)
+                self._write(cls + r"\InprocServer32", "ThreadingModel", "Apartment", written)
+                self._write(key, "", tr(title), written)
+                self._write(key, "Icon", self._icon(), written)
+                self._write(key, "NeverDefault", "", written)
+                self._write(key, "MultiSelectModel", "Player", written)
+                self._write(key, "ExplorerCommandHandler", clsid, written)
+            else:
+                registry.delete_tree(self.root, key)
+                registry.delete_tree(self.root, cls)
         for key in add_to_session_keys(self.prefix):
             if add_to_session:
                 self._write(key, "MUIVerb", tr(MENU_ADD_TO_SESSION), written)
@@ -498,6 +526,7 @@ class ShellIntegration:
             for ext in extensions:
                 key = extract_here_shell_key(ext, self.prefix)
                 self._write(key, "MUIVerb", tr(MENU_EXTRACT_HERE), written)
+                self._write(key, "MultiSelectModel", "Single", written)
                 self._write(key, "Icon", self._icon(), written)
                 self._write(command_key(key), "", self.command("--extract-here", '"%1"'), written)
         else:
@@ -553,6 +582,12 @@ class ShellIntegration:
         removed: list[str] = []
         for ext in sorted(set(self.candidate_extensions()) | self.registered_extensions()):
             removed.extend(self.unregister_extensions([ext]))
+
+        for _, verb, clsid, _ in EXTRACT_COMMANDS:
+            for key in (selection_menu_key(verb, self.prefix), pack_class_key(self.prefix, clsid)):
+                if registry.key_exists(self.root, key):
+                    registry.delete_tree(self.root, key)
+                    removed.append(key)
 
         for key in (*add_to_session_keys(self.prefix), capabilities_key(self.prefix),
                     compress_here_key(self.prefix), *legacy_compress_here_keys(self.prefix),

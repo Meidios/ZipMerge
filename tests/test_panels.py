@@ -96,6 +96,33 @@ class TargetPanelTests(PanelTestCase):
     def test_tree_rows_do_not_use_alternating_backgrounds(self) -> None:
         self.assertFalse(self.panel.view.alternatingRowColors())
 
+    def test_header_wraps_between_counts_when_space_is_limited(self) -> None:
+        panel = self.panel
+        totals, selected = panel._stats, panel._selection_stats
+        panel.setStyleSheet(ThemeService().stylesheet())
+        panel.view.setCurrentIndex(panel.model.index_for_node(self.node("boom.wav")))
+        _app.processEvents()
+        self.assertEqual(selected.text(), "已选 1 项")
+        totals.setText("12345 个文件夹 · 123456 个文件")
+        selected.setText("已选 12345 项")
+        for width, one_row in ((720, True), (panel.minimumSizeHint().width(), False), (720, True)):
+            with self.subTest(width=width):
+                panel.resize(width, 400)
+                _app.processEvents()
+                for label in (totals, selected):
+                    self.assertFalse(label.wordWrap())
+                    self.assertGreaterEqual(label.width(), label.fontMetrics().horizontalAdvance(label.text()))
+                    self.assertTrue(panel.contentsRect().contains(label.geometry()))
+                if one_row:
+                    self.assertEqual(totals.y(), selected.y())
+                    self.assertLess(totals.geometry().right(), selected.x())
+                else:
+                    self.assertLess(totals.geometry().bottom(), selected.y())
+        panel._on_rename_rejected("重命名失败")
+        self.assertTrue(totals.wordWrap())
+        panel.reload_now()
+        self.assertFalse(totals.wordWrap())
+
     def test_selected_nested_rows_have_no_vertical_ancestor_markers(self) -> None:
         theme = ThemeService()
         view = self.panel.view

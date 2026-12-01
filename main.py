@@ -24,9 +24,8 @@ from PySide6.QtGui import QIcon  # noqa: E402
 
 from zipmerge.i18n import tr  # noqa: E402
 from zipmerge import APP_NAME, __version__  # noqa: E402
-from zipmerge.core import ExtractionSelection, MergeSession, build_extraction_plan  # noqa: E402
 from zipmerge.core.updates import is_upgrade  # noqa: E402
-from zipmerge.engine import ArchiveError, is_password_failure  # noqa: E402
+from zipmerge.engine import ArchiveError  # noqa: E402
 from zipmerge.ipc import (  # noqa: E402
     ACTION_ADD_TO_SESSION,
     ACTION_OPEN,
@@ -36,11 +35,7 @@ from zipmerge.ipc import (  # noqa: E402
     send,
 )
 from zipmerge.platform.shell_integration import ShellIntegration  # noqa: E402
-from zipmerge.ui.design import ThemeService  # noqa: E402
-from zipmerge.ui.main_window import MainWindow  # noqa: E402
 from zipmerge.ui.language import install_qt_language, load_language  # noqa: E402
-from zipmerge.ui.extraction_runner import run_extraction_dialog  # noqa: E402
-from zipmerge.ui.integration_onboarding import run_post_install_integration_prompt  # noqa: E402
 from zipmerge.util.settings import (  # noqa: E402
     DEFAULT_EXTRACT_HERE_WRAP_FLAT,
     KEY_EXTRACT_HERE_WRAP_FLAT,
@@ -89,6 +84,7 @@ def _parse_args(argv):
     parser.add_argument("--previous-version", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--compress-here", action="store_true", help=tr("直接在所选文件或目录旁创建 ZIP"))
     parser.add_argument("--selection-handle", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--shell-extract", choices=("separate", "unified", "choose"), help=argparse.SUPPRESS)
     parser.add_argument(
         "--extract-here",
         action="store_true",
@@ -125,49 +121,20 @@ def _configure_app(app: QApplication) -> None:
 
 def _run_extract_here(paths: list[str], settings: Settings) -> int:
     """独立右键解压流程；不加入会话，也不受主窗口单实例状态影响。"""
+    from zipmerge.ui.extraction_runner import run_extract_here_dialog
+
     if not paths:
         QMessageBox.warning(None, tr("无法解压"), tr("没有收到要解压的压缩包路径。"))
         return 2
     succeeded = 0
+    wrap_flat = settings.value(KEY_EXTRACT_HERE_WRAP_FLAT, DEFAULT_EXTRACT_HERE_WRAP_FLAT, type=bool)
     for raw in paths:
-        archive = Path(raw).resolve()
-        if not archive.is_file() or not is_archive_path(archive):
+        archive = Path(raw).absolute()
+        if not is_archive_path(archive):
             QMessageBox.warning(None, tr("无法解压"), tr("不是受支持的压缩包：{0}", archive))
             continue
-        temp_root = Path(str(settings.value(KEY_TEMP_ROOT, "") or default_root()))
-        session = MergeSession(name=tr("解压-{0}", archive.stem), temp_root=temp_root)
-        try:
-            from zipmerge.ui.archive_loader import load_archive_listings, unlock_archive
-
-            loaded, failures, cancelled = load_archive_listings(None, [(str(archive), None)])
-            if cancelled:
-                continue
-            if failures and not is_password_failure(failures[0][1].output):
-                raise failures[0][1]
-            result = loaded[0] if loaded else None
-            if result is None or result[1].has_encrypted_entries:
-                result = unlock_archive(None, archive)
-            if result is None:
-                continue
-            session.mount_archive(result[0], result[1], password=result[2])
-            source_id = next(iter(session.sources))
-            plan = build_extraction_plan(
-                session.sources,
-                [ExtractionSelection(source_id)],
-                archive.parent,
-                wrap_whole_archives=result[1].only_root_files and settings.value(
-                    KEY_EXTRACT_HERE_WRAP_FLAT, DEFAULT_EXTRACT_HERE_WRAP_FLAT, type=bool,
-                ),
-            )
-            if run_extraction_dialog(None, plan) is not None:
-                succeeded += 1
-        except ArchiveError as exc:
-            box = QMessageBox(QMessageBox.Icon.Critical, tr("解压失败"), exc.message)
-            if exc.output:
-                box.setDetailedText(exc.output)
-            box.exec()
-        finally:
-            session.close()
+        if run_extract_here_dialog(archive, wrap_flat) is not None:
+            succeeded += 1
     return 0 if succeeded else 1
 
 
@@ -180,6 +147,21 @@ def _dispatch_request(window: MainWindow, request: Request) -> None:
         tab.source_panel.add_archives(request.paths)
     window.raise_()
     window.activateWindow()
+
+
+def _shell_selection(args) -> list[str]:
+    if args.selection_handle is None:
+        return args.paths
+    import msvcrt
+    import os
+
+    fd = msvcrt.open_osfhandle(args.selection_handle, os.O_RDONLY | os.O_BINARY)
+    with os.fdopen(fd, "rb") as selection:
+        records = selection.read().decode("utf-16-le").split("\0")
+    paths = records[:-1]
+    if records[-1] or not paths or not all(Path(path).is_absolute() for path in paths):
+        raise ValueError(tr("资源管理器未传入有效的选择。"))
+    return paths
 
 
 def main(argv=None) -> int:
@@ -195,17 +177,7 @@ def main(argv=None) -> int:
         app = QApplication.instance() or QApplication([])
         _configure_app(app)
         try:
-            paths = args.paths
-            if args.selection_handle is not None:
-                import msvcrt
-                import os
-
-                fd = msvcrt.open_osfhandle(args.selection_handle, os.O_RDONLY | os.O_BINARY)
-                with os.fdopen(fd, "rb") as selection:
-                    records = selection.read().decode("utf-16-le").split("\0")
-                paths = records[:-1]
-                if records[-1] or not all(Path(path).is_absolute() for path in paths):
-                    raise ValueError(tr("没有收到要打包的文件或目录。"))
+            paths = _shell_selection(args)
             if not paths:
                 raise ValueError(tr("没有收到要打包的文件或目录。"))
             output = run_compress_dialog(paths)
@@ -238,11 +210,25 @@ def main(argv=None) -> int:
         _emit(tr("已初始化 Windows 右键菜单。") if initialized else tr("已保留现有 Windows 集成设置。"))
         return 0
 
-    if args.extract_here:
-        app = QApplication(sys.argv if argv is None else [sys.argv[0], *argv])
+    if args.extract_here or args.shell_extract:
+        app = QApplication.instance() or QApplication(sys.argv if argv is None else [sys.argv[0], *argv])
         _configure_app(app)
         settings = Settings()
         ShellIntegration(settings).sync_suffixes()
+        if args.shell_extract:
+            from zipmerge.ui.extraction_runner import run_shell_extraction
+
+            try:
+                archives = [Path(path).absolute() for path in _shell_selection(args)]
+                if not archives:
+                    raise ValueError(tr("没有收到要解压的压缩包路径。"))
+                for archive in archives:
+                    if not archive.is_file() or not is_archive_path(archive):
+                        raise ValueError(tr("不是受支持的压缩包：{0}", archive))
+                return 0 if run_shell_extraction(archives, args.shell_extract) is not None else 1
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(None, tr("无法解压"), str(exc))
+                return 1
         return _run_extract_here(args.paths, settings)
 
     action = ACTION_ADD_TO_SESSION if args.add_to_session else ACTION_OPEN
@@ -250,6 +236,10 @@ def main(argv=None) -> int:
     if is_running():
         send(action, args.paths)
         return 0
+
+    from zipmerge.ui.design import ThemeService
+    from zipmerge.ui.main_window import MainWindow
+    from zipmerge.ui.integration_onboarding import run_post_install_integration_prompt
 
     app = QApplication(sys.argv if argv is None else [sys.argv[0], *argv])
     # 任务栏 / 标题栏图标设到 QApplication 上，任务栏分组与 Alt+Tab 才认。

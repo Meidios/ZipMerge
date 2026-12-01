@@ -86,6 +86,7 @@ class ParseSltTests(unittest.TestCase):
         self.assertEqual(plain.crc, "DD688081")
         self.assertFalse(plain.encrypted)
         self.assertEqual(plain.mtime.year, 2026)
+        self.assertEqual(plain.mtime.microsecond, 958916)
 
         self.assertEqual(empty_dir.path, "empty_dir")
         self.assertTrue(empty_dir.is_dir)
@@ -152,7 +153,10 @@ class EngineRoundTripTests(unittest.TestCase):
         archive = self.tmp / "sample.zip"
         make_sample_archive(self.src, archive, "zip")
         out = self.tmp / "out-subset"
-        extract_entries(archive, ["中文名.txt", "a b.txt"], out)
+        progress = []
+        extract_entries(archive, ["中文名.txt", "a b.txt"], out,
+                        on_progress=lambda percent, _line: progress.append(percent))
+        self.assertIn(0, progress)
 
         self.assertEqual(
             snapshot(out),

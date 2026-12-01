@@ -7,6 +7,7 @@ r"""系统集成单元测试：注册表键生成与撤销（PLAN 12.1）。
 from __future__ import annotations
 
 import unittest
+import json
 import uuid
 import subprocess
 import sys
@@ -161,7 +162,7 @@ class ShellIntegrationTests(unittest.TestCase):
             source.write_bytes(b"original")
             def check(items, name, action):
                 command = [str(verifier), self.prefix, dll,
-                           "用 ZipMerge 打包为 " + name.replace("&", "&&"), action]
+                           "打包为 " + name.replace("&", "&&"), action]
                 selection = "".join(str(item) + "\n" for item in items).encode("utf-8")
                 subprocess.run(command, input=selection, check=True, timeout=30)
             check([folder], folder.name + ".zip", "title")
@@ -212,6 +213,60 @@ class ShellIntegrationTests(unittest.TestCase):
         for key in si.add_to_session_keys(self.prefix):
             self.assertFalse(registry.key_exists(self.root, key))
 
+    def test_shell_extraction_selection_visibility_and_dispatch(self):
+        verifier = Path(__file__).resolve().parents[1] / "build/shell/verify_menu.exe"
+        if not verifier.is_file():
+            self.skipTest("Build the native Shell verifier first")
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            capture = folder / "capture.py"
+            capture.write_text(
+                "import json, msvcrt, os, sys\nfrom pathlib import Path\n"
+                "args = sys.argv[1:]\npaths = args[2:]\n"
+                "if paths[0] == '--selection-handle':\n"
+                "    with os.fdopen(msvcrt.open_osfhandle(int(paths[1]), os.O_RDONLY | os.O_BINARY), 'rb') as f:\n"
+                "        paths = f.read().decode('utf-16-le').split('\\0')[:-1]\n"
+                "Path(__file__).with_suffix('.tmp').write_text(json.dumps([*args[:2], paths]))\n"
+                "Path(__file__).with_suffix('.tmp').replace(Path(__file__).with_suffix('.json'))\n",
+                encoding="utf-8",
+            )
+            integration = ShellIntegration(self.settings, prefix=self.prefix, executable=sys.executable, script=capture)
+            integration.set_custom_suffixes([".soundpack"])
+            self.addCleanup(si.set_extra_archive_suffixes, [])
+            integration.install_context_menus()
+            dll = self._read(si.pack_class_key(self.prefix) + r"\InprocServer32")
+            first, second, other = [folder / name for name in ("乙 & 配乐.ZIP", "甲.soundpack", "备注.txt")]
+            for path in (first, second, other):
+                path.touch()
+            directory = folder / "文件夹.zip"
+            directory.mkdir()
+
+            def check(verb, title, paths, action):
+                subprocess.run([str(verifier), self.prefix, dll, title, action, verb],
+                               input="".join(f"{p}\n" for p in paths).encode(), check=True, timeout=30)
+
+            check(si.EXTRACT_HERE_KEY, si.MENU_EXTRACT_HERE, [first], "title")
+            check(si.EXTRACT_HERE_KEY, si.MENU_EXTRACT_HERE, [first, second], "hidden")
+            for mode, verb, clsid, title in si.EXTRACT_COMMANDS:
+                with self.subTest(mode=mode):
+                    check(verb, title, [first], "title" if mode == "choose" else "hidden")
+                    check(verb, title, [first, other], "hidden")
+                    check(verb, title, [first, directory], "hidden")
+                    for paths in ([[first], [second, first]] if mode == "choose" else [[second, first]]):
+                        check(verb, title, paths, "invoke")
+                        output = capture.with_suffix(".json")
+                        deadline = time.monotonic() + 10
+                        while not output.exists() and time.monotonic() < deadline:
+                            time.sleep(0.02)
+                        flag, received_mode, received_paths = json.loads(output.read_text())
+                        self.assertEqual((flag, received_mode), ("--shell-extract", mode))
+                        self.assertEqual([Path(p).resolve() for p in received_paths], [p.resolve() for p in paths])
+                        output.unlink()
+            integration.install_context_menus(extract_here=False)
+            for _, verb, clsid, _ in si.EXTRACT_COMMANDS:
+                self.assertFalse(registry.key_exists(self.root, si.selection_menu_key(verb, self.prefix)))
+                self.assertFalse(registry.key_exists(self.root, si.pack_class_key(self.prefix, clsid)))
+
     def test_upgrade_adds_missing_directory_verb_without_reenabling_disabled_preferences(self):
         self.integration.initialize_install_defaults()
         directory_key = si.add_to_session_keys(self.prefix)[1]
@@ -245,7 +300,7 @@ class ShellIntegrationTests(unittest.TestCase):
             self.assertEqual(self._read(key, "ExplorerCommandHandler"), si.PACK_CLSID)
             cls = si.pack_class_key(self.prefix)
             self.assertEqual(self._read(cls, "PackCommand"), r'"C:\App\ZipMerge.exe" --compress-here')
-            self.assertEqual(self._read(cls, "TitleFormat"), "用 ZipMerge 打包为 {0}")
+            self.assertEqual(self._read(cls, "TitleFormat"), "打包为 {0}")
             self.assertTrue(Path(self._read(cls + r"\InprocServer32")).is_file())
         else:
             self.assertEqual(self._read(key, "MultiSelectModel"), "Single")

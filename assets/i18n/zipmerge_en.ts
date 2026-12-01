@@ -69,6 +69,10 @@ And {0} more</translation>
       <translation>Folders: {0} · Files: {1}</translation>
     </message>
     <message>
+      <source>已选 {0} 项</source>
+      <translation>Selected: {0}</translation>
+    </message>
+    <message>
       <source>{0} 个文件夹 · {1} 个文件 · 只读结构预览</source>
       <translation>Folders: {0} · Files: {1} · Read-only preview</translation>
     </message>
@@ -1575,8 +1579,8 @@ ZipMerge will appear under Open with for ZIP, 7Z, RAR and other supported format
       <translation>Create an archive in the session folder, ready to drag and share</translation>
     </message>
     <message>
-      <source>用 ZipMerge 打包为 ZIP</source>
-      <translation>Compress to ZIP with ZipMerge</translation>
+      <source>打包为 ZIP</source>
+      <translation>Compress to ZIP</translation>
     </message>
     <message>
       <source>用 ZipMerge 打开</source>
@@ -2389,8 +2393,8 @@ Size: {0}</translation>
       <translation>Compressing</translation>
     </message>
     <message>
-      <source>用 ZipMerge 打包为 {0}</source>
-      <translation>Compress to {0} with ZipMerge</translation>
+      <source>打包为 {0}</source>
+      <translation>Compress to {0}</translation>
     </message>
     <message>
       <source>解压到此处时，为仅含散文件的压缩包创建同名文件夹</source>
@@ -2399,6 +2403,118 @@ Size: {0}</translation>
     <message>
       <source>已选 {0} 个项目</source>
       <translation>{0} items selected</translation>
+    </message>
+    <message>
+      <source>已用时间</source>
+      <translation>Elapsed time</translation>
+    </message>
+    <message>
+      <source>预计剩余时间</source>
+      <translation>Estimated time left</translation>
+    </message>
+    <message>
+      <source>文件数</source>
+      <translation>Files</translation>
+    </message>
+    <message>
+      <source>已处理条目</source>
+      <translation>Processed items</translation>
+    </message>
+    <message>
+      <source>总大小</source>
+      <translation>Total size</translation>
+    </message>
+    <message>
+      <source>平均速度</source>
+      <translation>Average speed</translation>
+    </message>
+    <message>
+      <source>已处理大小</source>
+      <translation>Processed size</translation>
+    </message>
+    <message>
+      <source>压缩包大小</source>
+      <translation>Archive size</translation>
+    </message>
+    <message>
+      <source>压缩率</source>
+      <translation>Compression ratio</translation>
+    </message>
+    <message>
+      <source>约 {0}</source>
+      <translation>About {0}</translation>
+    </message>
+    <message>
+      <source>约 {0}/s</source>
+      <translation>About {0}/s</translation>
+    </message>
+    <message>
+      <source>正在检查目标路径…</source>
+      <translation>Checking destination paths…</translation>
+    </message>
+    <message>
+      <source>正在启动解压…</source>
+      <translation>Starting extraction…</translation>
+    </message>
+    <message>
+      <source>解压到...</source>
+      <translation>Extract to...</translation>
+    </message>
+    <message>
+      <source>解压到单独目录</source>
+      <translation>Extract to separate folders</translation>
+    </message>
+    <message>
+      <source>解压到统一目录</source>
+      <translation>Extract to a shared folder</translation>
+    </message>
+    <message>
+      <source>目标文件夹</source>
+      <translation>Destination folder</translation>
+    </message>
+    <message>
+      <source>浏览…</source>
+      <translation>Browse…</translation>
+    </message>
+    <message>
+      <source>每个压缩包创建一个同名目录</source>
+      <translation>Create a named folder for each archive</translation>
+    </message>
+    <message>
+      <source>合并到所选目录</source>
+      <translation>Merge into the selected folder</translation>
+    </message>
+    <message>
+      <source>解压</source>
+      <translation>Extract</translation>
+    </message>
+    <message>
+      <source>资源管理器未传入有效的选择。</source>
+      <translation>File Explorer did not provide a valid selection.</translation>
+    </message>
+    <message>
+      <source>目标文件是所选的源压缩包：{0}</source>
+      <translation>The destination file is a selected source archive: {0}</translation>
+    </message>
+    <message>
+      <source>同名文件冲突</source>
+      <translation>File name conflicts</translation>
+    </message>
+    <message>
+      <source>有 {0} 项与目标目录或先解压的文件重名。</source>
+      <translation>{0} items have the same name as files at the destination or in preceding archives.</translation>
+    </message>
+    <message>
+      <source>解压菜单（受支持格式）</source>
+      <translation>Extraction commands (supported formats)</translation>
+    </message>
+    <message>
+      <source>右键解压菜单已开启</source>
+      <translation>Extraction context menu enabled</translation>
+    </message>
+    <message>
+      <source>右键解压菜单已关闭</source>
+      <translation>Extraction context menu disabled</translation>
     </message>
   </context>
 </TS>

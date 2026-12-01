@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, Qt, QUrl, Signal
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QFormLayout,
     QGridLayout,
     QHBoxLayout,
     QInputDialog,
@@ -107,6 +108,11 @@ class TargetPanel(QWidget):
         title.setProperty("variant", "subtitle")
         self._stats = QLabel("")
         self._stats.setProperty("variant", "secondary")
+        self._selection_stats = QLabel(tr("已选 {0} 项", 0))
+        self._selection_stats.setProperty("variant", "secondary")
+        self._selection_stats_timer = QTimer(self)
+        self._selection_stats_timer.setSingleShot(True)
+        self._selection_stats_timer.timeout.connect(self._update_selection_stats)
 
         self.view = TargetTreeView(self)
         self.view.copy_requested.connect(self.copy_selected)
@@ -149,8 +155,6 @@ class TargetPanel(QWidget):
         header = QVBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(COMFORTABLE.space_xs)
-        header.addWidget(title)
-        header.addWidget(self._stats)
         self.batch_action = QAction(tr("批量重命名"), self)
         self.batch_action.setShortcut(QKeySequence("Ctrl+F2"))
         self.batch_action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -169,9 +173,19 @@ class TargetPanel(QWidget):
         self.cleanup_action.triggered.connect(self.clean_macos_metadata)
         self.cleanup_button = actions.widgetForAction(self.cleanup_action)
         header_row = QHBoxLayout()
-        header_row.addLayout(header, 1)
+        header_row.addWidget(title, 1)
         header_row.addWidget(actions)
-        layout.addLayout(header_row)
+        header.addLayout(header_row)
+        stats_row = QFormLayout()
+        stats_row.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        stats_row.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+        stats_row.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        stats_row.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        stats_row.setHorizontalSpacing(COMFORTABLE.space_sm)
+        stats_row.setVerticalSpacing(COMFORTABLE.space_xs)
+        stats_row.addRow(self._stats, self._selection_stats)
+        header.addLayout(stats_row)
+        layout.addLayout(header)
         body = QGridLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.addWidget(self.view, 0, 0)
@@ -179,8 +193,8 @@ class TargetPanel(QWidget):
         layout.addLayout(body, 1)
 
         self.view.selectionModel().currentChanged.connect(self._on_current_changed)
-        self.view.selectionModel().selectionChanged.connect(self._update_rename_action)
-        self.model.modelReset.connect(self._update_rename_action)
+        self.view.selectionModel().selectionChanged.connect(self._on_selection_changed)
+        self.model.modelReset.connect(self._on_selection_changed)
 
         self._shortcut_rename = QShortcut(QKeySequence(Qt.Key.Key_F2), self)
         self._shortcut_rename.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -244,8 +258,14 @@ class TargetPanel(QWidget):
         if index.isValid() and len(self.selected_nodes()) == 1:
             self.view.edit(index.siblingAtColumn(0))
 
-    def _update_rename_action(self) -> None:
+    def _on_selection_changed(self) -> None:
         self.batch_action.setEnabled(self.view.selectionModel().hasSelection())
+        # Restoring a selection after a model reset can emit one signal per row.
+        self._selection_stats_timer.start(0)
+
+    def _update_selection_stats(self) -> None:
+        count = len(top_level_nodes(self.selected_nodes()))
+        self._selection_stats.setText(tr("已选 {0} 项", count))
 
     def batch_rename_selected(self) -> None:
         selected = set(self.selected_nodes())
@@ -374,6 +394,7 @@ class TargetPanel(QWidget):
         )
 
     def _on_rename_rejected(self, reason: str) -> None:
+        self._stats.setWordWrap(True)
         self._stats.setText(reason)
         self._stats.setProperty("variant", "danger")
         self._repolish(self._stats)
@@ -543,6 +564,7 @@ class TargetPanel(QWidget):
         return uids
 
     def _update_stats(self) -> None:
+        self._stats.setWordWrap(False)
         self.cleanup_action.setEnabled(bool(self.session.root.children))
         files = self.session.root.total_file_count()
         dirs = sum(1 for node in self.session.root.walk(include_self=False) if node.is_dir)

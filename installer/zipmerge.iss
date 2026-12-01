@@ -123,6 +123,12 @@ begin
   RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\*\shell\ZipMerge.CompressHere');
   RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\Directory\shell\ZipMerge.CompressHere');
   RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\AllFilesystemObjects\shell\ZipMerge.CompressHere');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\AllFilesystemObjects\shell\ZipMerge.ExtractSeparate');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\AllFilesystemObjects\shell\ZipMerge.ExtractUnified');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\AllFilesystemObjects\shell\ZipMerge.ExtractTo');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\CLSID\{97AD9070-79BE-4BDE-B34E-9C098B3D31BF}');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\CLSID\{40461F2D-6C52-4B11-B306-AE29ADF6888F}');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\CLSID\{A2CB15F1-E47F-49C6-9AAA-2CC9771DF72C}');
   RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\CLSID\{785B95F6-22B9-42BE-AC96-3F6F14720D9A}');
   RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\CLSID\{4F6B6046-26A1-4185-9124-5DE914CFD89B}');
   RegDeleteKeyIncludingSubkeys(HKCU, ZipMergeAppKey);
