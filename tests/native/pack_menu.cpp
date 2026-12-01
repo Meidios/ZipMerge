@@ -22,13 +22,14 @@ static void printLabel(const wchar_t* label) {
 // enumerate the process-private command on the hosted runner. Exercise the same
 // registered COM command, selection, filename and invocation on Server.
 static int checkServerCommand(REFCLSID cls, std::vector<PCIDLIST_ABSOLUTE>& selected,
-                              const wchar_t* expected, bool invoke) {
+                              const wchar_t* expected, bool invoke, bool hidden) {
     ComPtr<IExplorerCommand> command;
     CHECK(CoCreateInstance(cls, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&command)));
     ComPtr<IShellItemArray> selection;
     CHECK(SHCreateShellItemArrayFromIDLists(static_cast<UINT>(selected.size()), selected.data(), &selection));
     EXPCMDSTATE state = ECS_HIDDEN;
     CHECK(command->GetState(selection.Get(), TRUE, &state));
+    if (hidden) return state == ECS_HIDDEN ? 0 : 4;
     if (state != ECS_ENABLED) return 4;
     PWSTR title = nullptr;
     CHECK(command->GetTitle(selection.Get(), &title));
@@ -41,23 +42,24 @@ static int checkServerCommand(REFCLSID cls, std::vector<PCIDLIST_ABSOLUTE>& sele
 }
 
 static int checkClientMenu(IShellFolder* folder, PCIDLIST_ABSOLUTE parent, std::vector<PCUITEMID_CHILD>& children,
-                           HKEY association, const wchar_t* expected, bool invoke) {
+                           std::vector<HKEY>& associations, const wchar_t* expected, bool invoke, bool hidden) {
     DEFCONTEXTMENU params{};
     params.pidlFolder = parent;
     params.psf = folder;
     params.cidl = static_cast<UINT>(children.size());
     params.apidl = children.data();
-    params.cKeys = 1;
-    params.aKeys = &association;
+    params.cKeys = static_cast<UINT>(associations.size());
+    params.aKeys = associations.data();
     ComPtr<IContextMenu> context;
     CHECK(SHCreateDefaultContextMenu(&params, IID_PPV_ARGS(&context)));
     HMENU menu = CreatePopupMenu();
     CHECK(context->QueryContextMenu(menu, 0, 1, 0x7fff, CMF_NORMAL | CMF_SYNCCASCADEMENU | CMF_ITEMMENU));
-    int result = 4;
+    int result = hidden ? 0 : 4;
     for (int i = 0; i < GetMenuItemCount(menu); ++i) {
         wchar_t label[1024]{};
         GetMenuStringW(menu, i, label, ARRAYSIZE(label), MF_BYPOSITION);
         if (std::wstring(label) != expected) continue;
+        if (hidden) { result = 4; break; }
         if (invoke) {
             CMINVOKECOMMANDINFO info{sizeof(info)};
             info.lpVerb = MAKEINTRESOURCEA(GetMenuItemID(menu, i) - 1);
@@ -82,7 +84,7 @@ static int checkClientMenu(IShellFolder* folder, PCIDLIST_ABSOLUTE parent, std::
 }
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc != 5) return 2;
+    if (argc != 5 && argc != 6) return 2;
     CHECK(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
     // Bind the real filesystem selection before redirecting this process's HKCU.
     std::vector<PCIDLIST_ABSOLUTE> selected;
@@ -104,6 +106,13 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(HRESULT_FROM_WIN32(RegOpenKeyExW(HKEY_CURRENT_USER, argv[1], 0, KEY_READ, &testRoot)));
     CHECK(HRESULT_FROM_WIN32(RegOpenKeyExW(testRoot, L"Software\\Classes\\AllFilesystemObjects",
                                            0, KEY_READ, &association)));
+    std::vector<HKEY> associations{association};
+    HKEY archiveAssociation = nullptr;
+    if (argc == 6 && std::wstring(argv[5]) == L"ZipMerge.ExtractHere") {
+        CHECK(HRESULT_FROM_WIN32(RegOpenKeyExW(testRoot, L"Software\\Classes\\SystemFileAssociations\\.zip",
+                                               0, KEY_READ, &archiveAssociation)));
+        associations.push_back(archiveAssociation);
+    }
     CHECK(HRESULT_FROM_WIN32(RegOverridePredefKey(HKEY_CURRENT_USER, testRoot)));
     HKEY classes;
     CHECK(HRESULT_FROM_WIN32(RegOpenKeyExW(testRoot, L"Software\\Classes", 0, KEY_READ, &classes)));
@@ -113,7 +122,8 @@ int wmain(int argc, wchar_t** argv) {
     CLSID cls;
     wchar_t registeredClass[40]{};
     DWORD bytes = sizeof(registeredClass);
-    CHECK(HRESULT_FROM_WIN32(RegGetValueW(association, L"shell\\ZipMerge.CompressHere",
+    const auto verb = std::wstring(L"shell\\") + (argc == 6 && !archiveAssociation ? argv[5] : L"ZipMerge.CompressHere");
+    CHECK(HRESULT_FROM_WIN32(RegGetValueW(association, verb.c_str(),
         L"ExplorerCommandHandler", RRF_RT_REG_SZ, nullptr, registeredClass, &bytes)));
     CHECK(CLSIDFromString(registeredClass, &cls));
     HMODULE library = LoadLibraryW(argv[2]);
@@ -126,11 +136,12 @@ int wmain(int argc, wchar_t** argv) {
     DWORD cookie;
     CHECK(CoRegisterClassObject(cls, factory.Get(), CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &cookie));
     int result;
+    bool invoke = std::wstring(argv[4]) == L"invoke";
+    bool hidden = std::wstring(argv[4]) == L"hidden";
     if (IsWindowsServer()) {
-        result = checkServerCommand(cls, selected, argv[3], std::wstring(argv[4]) == L"invoke");
+        result = archiveAssociation ? 0 : checkServerCommand(cls, selected, argv[3], invoke, hidden);
     } else {
-        result = checkClientMenu(folder.Get(), parent, children, association, argv[3],
-                                 std::wstring(argv[4]) == L"invoke");
+        result = checkClientMenu(folder.Get(), parent, children, associations, argv[3], invoke, hidden);
     }
     folder.Reset();
     CoRevokeClassObject(cookie);
@@ -139,6 +150,7 @@ int wmain(int argc, wchar_t** argv) {
     RegOverridePredefKey(HKEY_CLASSES_ROOT, nullptr);
     RegCloseKey(classes);
     RegCloseKey(association);
+    if (archiveAssociation) RegCloseKey(archiveAssociation);
     RegCloseKey(testRoot);
     CoTaskMemFree(parent);
     for (auto item : selected) ILFree(const_cast<PIDLIST_ABSOLUTE>(item));

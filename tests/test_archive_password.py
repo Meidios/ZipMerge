@@ -153,14 +153,17 @@ class ArchivePasswordTests(unittest.TestCase):
 
     def test_extract_here_prompts_for_public_and_private_directories(self):
         import main
+        from zipmerge.ui import extraction_runner
+
         for fmt, headers in (("zip", False), ("7z", True)):
             archive = self.archive(fmt, headers=headers)
-            def extract(_parent, plan):
-                job = plan.jobs[0]
-                self.assertEqual(job.password, self.password)
-                extract_entries(job.archive_path, job.paths, job.output_dir, password=job.password)
-                return object()
-            with mock.patch.object(archive_loader.QInputDialog, "getText", return_value=(self.password, True)), \
-                 mock.patch.object(main, "run_extraction_dialog", side_effect=extract):
+            with (
+                mock.patch.object(archive_loader.QInputDialog, "getText", return_value=(self.password, True)) as prompt,
+                mock.patch.object(extraction_runner, "extract_entries", wraps=extract_entries) as extract,
+                mock.patch.object(extraction_runner, "_ask_overwrite", return_value="overwrite"),
+                mock.patch.object(extraction_runner, "_show_success"),
+            ):
                 self.assertEqual(main._run_extract_here([str(archive)], self.settings), 0)
+                prompt.assert_called_once()
+                self.assertEqual(extract.call_args.kwargs["password"], self.password)
             self.assertEqual((self.root / "中文文件.txt").read_bytes(), (self.data / "中文文件.txt").read_bytes())

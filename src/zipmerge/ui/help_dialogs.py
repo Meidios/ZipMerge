@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QByteArray, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QTextDocument
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QMessageBox,
-    QTextBrowser, QVBoxLayout,
+    QVBoxLayout,
 )
 
 from .. import __version__
@@ -17,6 +17,7 @@ from ..i18n import tr
 from ..util.paths import app_root
 from .design.tokens import COMFORTABLE as M
 from .language import current_language
+from .markdown_view import MarkdownView
 
 
 def open_project_page(parent, url: str) -> None:
@@ -92,21 +93,11 @@ class HelpDialog(InfoDialog):
         self.resize(580, self.sizeHint().height())
 
 
-class NotesView(QTextBrowser):
-    """Format release Markdown without following links or loading embedded resources."""
-    def __init__(self):
-        super().__init__()
-        self.setOpenLinks(False)
-        self.setOpenExternalLinks(False)
-
-    def loadResource(self, resource_type, url):
-        return QByteArray()
-
+class NotesView(MarkdownView):
     def show_notes(self, notes: str):
         text = localized_notes(notes, current_language())
         if text:
-            flags = QTextDocument.MarkdownFeature
-            self.document().setMarkdown(text, flags.MarkdownDialectGitHub | flags.MarkdownNoHTML)
+            self.show_markdown(text)
         else:
             self.setPlainText(tr("此版本没有提供更新说明。"))
 

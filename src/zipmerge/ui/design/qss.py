@@ -9,7 +9,7 @@ from __future__ import annotations
 from string import Template
 from typing import Mapping
 
-from .tokens import Metrics, Palette
+from .tokens import Metrics, Palette, mix
 
 # QSS 里需要字形图片的子控件（QSS 不支持 data URI，也不认字体字形，只能用 PNG 路径）。
 GLYPH_TOKENS: tuple[str, ...] = (
@@ -63,6 +63,7 @@ def token_map(
         "source_badge": palette.source_badge,
         "selection": palette.selection,
         "selection_solid": palette.selection_solid,
+        "navigation_selected": mix(palette.base, palette.text_primary, 0.16),
         "scrollbar": palette.scrollbar,
         "tooltip": palette.tooltip,
         # 度量
@@ -105,7 +106,7 @@ QWidget {
 QMainWindow, QDialog, QWidget[role="workspace"] { background-color: $base; }
 /* QScrollArea enables autoFillBackground on its content. Use the active app
    surface even when the Windows palette differs from the app theme. */
-QScrollArea#renameRulesArea, QWidget#renameRulesViewport, QWidget#renameRulesContents {
+QScrollArea#settingsPage, QScrollArea#renameRulesArea, QWidget#renameRulesViewport, QWidget#renameRulesContents {
     background-color: $base;
 }
 QWidget[role="panel"] {
@@ -309,6 +310,21 @@ QTreeView#targetTree::item, QWidget#sourcePanel QTreeView::item { min-height: $r
 QTreeView#targetTree:focus { border-color: $border_strong; }
 QWidget#sourcePanel QTreeView::item:selected:!active { background-color: $hover; border-left-color: $border_strong; }
 QTreeView#targetTree::item:selected { background-color: $selection_solid; }
+QListWidget#settingsNavigation { border: none; background: transparent; }
+QListWidget#settingsNavigation::item {
+    min-height: $row_height;
+    padding: $space_xs $space_md;
+    margin-bottom: $space_xs;
+    border: 1px solid transparent;
+    border-radius: $radius_panel;
+}
+QListWidget#settingsNavigation::item:hover { background-color: $hover; }
+QListWidget#settingsNavigation::item:selected {
+    color: $text_primary;
+    background-color: $navigation_selected;
+    border: 1px solid transparent;
+}
+QListWidget#settingsNavigation::item:focus { border-color: $accent; }
 QLineEdit#outputFilename { font-weight: 500; }
 QLineEdit#outputFilename[variant="warning"] { color: $warning; }
 QHeaderView::section {

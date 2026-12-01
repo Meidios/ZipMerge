@@ -47,7 +47,8 @@ from . import fmt
 from .design import mono_font
 from .design.tokens import COMFORTABLE, Palette, palette_for
 from .document_preview import DocumentPreview
-from .target_model import AUDIO_EXT, IMAGE_EXT, TEXT_EXT, VIDEO_EXT
+from .markdown_view import MarkdownView
+from .target_model import AUDIO_EXT, IMAGE_EXT, MARKDOWN_EXT, TEXT_EXT, VIDEO_EXT
 from .video_preview import VideoPreview, video_backend_available
 from .waveform import AudioFileInfo, AudioPreview, backend_available, inspect_audio_file
 
@@ -403,6 +404,8 @@ class PreviewPanel(QWidget):
         self._document = DocumentPreview()
         self._document.failed.connect(self._show_error)
         self._stack.addWidget(self._document)
+        self._markdown = MarkdownView()
+        self._stack.addWidget(self._markdown)
 
         # 普通预览舞台透明落在面板表面；视频 / 波形等内容控件自行绘制暗画布。
         self._stage = QFrame()
@@ -436,9 +439,8 @@ class PreviewPanel(QWidget):
     # ---- 对外 -------------------------------------------------------
     def set_palette(self, palette: Palette) -> None:
         self._palette = palette
-        self._text_view.setStyleSheet(
-            f"background: transparent; color: {palette.text_primary};"
-        )
+        for view in (self._text_view, self._markdown):
+            view.setStyleSheet(f"background: transparent; color: {palette.text_primary};")
         self._message.setStyleSheet(f"color: {palette.text_secondary};")
         self._audio.set_palette(palette)
         self._video.set_palette(palette)
@@ -608,8 +610,12 @@ class PreviewPanel(QWidget):
         text, encoding = _decode_text(data)
         self._title.setText(node.name)
         self._subtitle.setText(tr("文本 · {0} · {1}", encoding.upper(), fmt.human_size(size)))
-        self._text_view.setPlainText(text)
-        self._stack.setCurrentIndex(self._PAGE_TEXT)
+        if Path(node.name).suffix.lower() in MARKDOWN_EXT:
+            self._markdown.show_markdown(text)
+            self._stack.setCurrentWidget(self._markdown)
+        else:
+            self._text_view.setPlainText(text)
+            self._stack.setCurrentIndex(self._PAGE_TEXT)
 
     def _show_image(self, node: TargetNode) -> None:
         path = self._cache.local_path(node, self.session, on_error=self._show_error)

@@ -21,9 +21,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import main as entry  # noqa: E402
 from zipmerge import __version__  # noqa: E402
-from zipmerge.engine import ArchiveEntry, ArchiveListing, create_archive, list_with_info  # noqa: E402
-from zipmerge.core.extraction import inspect_extraction_conflicts  # noqa: E402
-from zipmerge.ui.extraction_runner import ExtractionWorker  # noqa: E402
+from zipmerge.engine import ArchiveEntry, ArchiveListing, create_archive  # noqa: E402
+from zipmerge.ui import extraction_runner  # noqa: E402
 from zipmerge.ipc import ACTION_ADD_TO_SESSION, ACTION_OPEN, Request  # noqa: E402
 from zipmerge.ui.design import ThemeService  # noqa: E402
 from zipmerge.ui.main_window import MainWindow  # noqa: E402
@@ -113,22 +112,18 @@ class ParseArgsTests(unittest.TestCase):
                     source.write_bytes(b"voice")
                     archive = folder / "中文素材.7z"
                     create_archive(archive, "7z", folder / "输入")
-                    def extract(_, plan):
-                        destination = folder / "中文素材" if wrap else folder
-                        self.assertEqual(plan.jobs[0].output_dir, destination.resolve())
-                        if wrap:
-                            destination.write_bytes(b"existing")
-                            self.assertTrue(inspect_extraction_conflicts(plan).blocking)
-                            destination.unlink()
-                        ExtractionWorker(plan, "skip").run()
-                        self.assertEqual((destination / filename).read_bytes(), b"voice")
-                        return plan
-                    with (
-                        mock.patch("zipmerge.ui.archive_loader.load_archive_listings",
-                                   return_value=([(archive, list_with_info(archive), None)], [], False)),
-                        mock.patch.object(entry, "run_extraction_dialog", side_effect=extract),
-                    ):
+                    destination = folder / "中文素材" if wrap else folder
+                    if wrap:
+                        destination.write_bytes(b"existing")
+                        with mock.patch.object(extraction_runner, "_show_blocking_conflicts") as blocked:
+                            self.assertEqual(entry._run_extract_here([str(archive)], settings), 1)
+                            blocked.assert_called_once()
+                        self.assertEqual(destination.read_bytes(), b"existing")
+                        destination.unlink()
+                    with mock.patch.object(extraction_runner, "_show_success") as success:
                         self.assertEqual(entry._run_extract_here([str(archive)], settings), 0)
+                        success.assert_called_once()
+                    self.assertEqual((destination / filename).read_bytes(), b"voice")
 
     def test_flat_detection_includes_implicit_and_empty_directories(self):
         for entries in ([], [ArchiveEntry("空", is_dir=True)],

@@ -69,6 +69,10 @@
       <translation>{0} 個資料夾 · {1} 個檔案</translation>
     </message>
     <message>
+      <source>已选 {0} 项</source>
+      <translation>已選 {0} 項</translation>
+    </message>
+    <message>
       <source>{0} 个文件夹 · {1} 个文件 · 只读结构预览</source>
       <translation>{0} 個資料夾 · {1} 個檔案 · 只讀結構預覽</translation>
     </message>
@@ -1575,8 +1579,8 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
       <translation>建立到工作階段暫存目錄，完成後可直接拖拽傳送</translation>
     </message>
     <message>
-      <source>用 ZipMerge 打包为 ZIP</source>
-      <translation>用 ZipMerge 打包為 ZIP</translation>
+      <source>打包为 ZIP</source>
+      <translation>打包為 ZIP</translation>
     </message>
     <message>
       <source>用 ZipMerge 打开</source>
@@ -2389,8 +2393,8 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
       <translation>正在壓縮</translation>
     </message>
     <message>
-      <source>用 ZipMerge 打包为 {0}</source>
-      <translation>用 ZipMerge 壓縮為 {0}</translation>
+      <source>打包为 {0}</source>
+      <translation>壓縮為 {0}</translation>
     </message>
     <message>
       <source>解压到此处时，为仅含散文件的压缩包创建同名文件夹</source>
@@ -2399,6 +2403,118 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
     <message>
       <source>已选 {0} 个项目</source>
       <translation>已選取 {0} 個項目</translation>
+    </message>
+    <message>
+      <source>已用时间</source>
+      <translation>已用時間</translation>
+    </message>
+    <message>
+      <source>预计剩余时间</source>
+      <translation>預計剩餘時間</translation>
+    </message>
+    <message>
+      <source>文件数</source>
+      <translation>檔案數</translation>
+    </message>
+    <message>
+      <source>已处理条目</source>
+      <translation>已處理項目</translation>
+    </message>
+    <message>
+      <source>总大小</source>
+      <translation>總大小</translation>
+    </message>
+    <message>
+      <source>平均速度</source>
+      <translation>平均速度</translation>
+    </message>
+    <message>
+      <source>已处理大小</source>
+      <translation>已處理大小</translation>
+    </message>
+    <message>
+      <source>压缩包大小</source>
+      <translation>壓縮檔大小</translation>
+    </message>
+    <message>
+      <source>压缩率</source>
+      <translation>壓縮率</translation>
+    </message>
+    <message>
+      <source>约 {0}</source>
+      <translation>約 {0}</translation>
+    </message>
+    <message>
+      <source>约 {0}/s</source>
+      <translation>約 {0}/秒</translation>
+    </message>
+    <message>
+      <source>正在检查目标路径…</source>
+      <translation>正在檢查目標路徑…</translation>
+    </message>
+    <message>
+      <source>正在启动解压…</source>
+      <translation>正在啟動解壓縮…</translation>
+    </message>
+    <message>
+      <source>解压到...</source>
+      <translation>解壓縮到...</translation>
+    </message>
+    <message>
+      <source>解压到单独目录</source>
+      <translation>解壓縮到個別資料夾</translation>
+    </message>
+    <message>
+      <source>解压到统一目录</source>
+      <translation>解壓縮到同一資料夾</translation>
+    </message>
+    <message>
+      <source>目标文件夹</source>
+      <translation>目標資料夾</translation>
+    </message>
+    <message>
+      <source>浏览…</source>
+      <translation>瀏覽…</translation>
+    </message>
+    <message>
+      <source>每个压缩包创建一个同名目录</source>
+      <translation>為每個壓縮檔建立同名資料夾</translation>
+    </message>
+    <message>
+      <source>合并到所选目录</source>
+      <translation>合併到所選資料夾</translation>
+    </message>
+    <message>
+      <source>解压</source>
+      <translation>解壓縮</translation>
+    </message>
+    <message>
+      <source>资源管理器未传入有效的选择。</source>
+      <translation>檔案總管未傳入有效的選取項目。</translation>
+    </message>
+    <message>
+      <source>目标文件是所选的源压缩包：{0}</source>
+      <translation>目標檔案是所選的來源壓縮檔：{0}</translation>
+    </message>
+    <message>
+      <source>同名文件冲突</source>
+      <translation>同名檔案衝突</translation>
+    </message>
+    <message>
+      <source>有 {0} 项与目标目录或先解压的文件重名。</source>
+      <translation>有 {0} 項與目標資料夾中或先解壓縮的檔案同名。</translation>
+    </message>
+    <message>
+      <source>解压菜单（受支持格式）</source>
+      <translation>解壓縮選單（支援的格式）</translation>
+    </message>
+    <message>
+      <source>右键解压菜单已开启</source>
+      <translation>右鍵解壓縮選單已開啟</translation>
+    </message>
+    <message>
+      <source>右键解压菜单已关闭</source>
+      <translation>右鍵解壓縮選單已關閉</translation>
     </message>
   </context>
 </TS>

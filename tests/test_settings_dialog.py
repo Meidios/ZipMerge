@@ -16,7 +16,9 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QMessageBox  # noqa: E402
 
 from zipmerge.platform import registry  # noqa: E402
 from zipmerge.platform import shell_integration as si  # noqa: E402
@@ -79,11 +81,59 @@ class SettingsDialogTests(unittest.TestCase):
         combo.setCurrentIndex(combo.findData(data))
 
     # ---- 结构 -------------------------------------------------------
-    def test_builds_five_tabs(self) -> None:
+    def test_sidebar_selects_the_matching_settings_page(self) -> None:
         dialog = self._dialog()
-        self.assertEqual(dialog._tabs.count(), 5)
-        titles = [dialog._tabs.tabText(i) for i in range(dialog._tabs.count())]
-        self.assertEqual(titles, ["系统集成", "临时目录", "常规", "预览", "密码"])
+        dialog.show()
+        QApplication.processEvents()
+        nav = dialog._navigation
+        self.assertLess(nav.geometry().right(), dialog._pages.geometry().left())
+        self.assertEqual(nav.count(), dialog._pages.count())
+        self.assertEqual(nav.currentRow(), 0)
+        self.assertIs(dialog.focusWidget(), nav)
+        QTest.mouseClick(
+            nav.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier,
+            pos=nav.visualItemRect(nav.item(0)).center(),
+        )
+        self.assertTrue(nav.item(0).isSelected())
+        sections = [
+            ("系统集成", dialog._wrap_flat_check), ("临时目录", dialog._temp_edit),
+            ("常规", dialog._language_combo), ("预览", dialog._text_spin),
+            ("密码", dialog._remember_check),
+        ]
+        self.assertEqual(nav.count(), len(sections))
+        for row, (label, control) in enumerate(sections):
+            with self.subTest(section=label):
+                item = nav.item(row)
+                self.assertEqual(item.text(), label)
+                self.assertFalse(item.icon().isNull())
+                QTest.mouseClick(nav.viewport(), Qt.MouseButton.LeftButton, pos=nav.visualItemRect(item).center())
+                self.assertTrue(item.isSelected())
+                self.assertTrue(dialog._pages.currentWidget().isAncestorOf(control))
+                self.assertTrue(control.isVisible())
+
+    def test_sidebar_keeps_edits_and_scroll_position_until_cancel(self) -> None:
+        dialog = self._dialog()
+        dialog.resize(dialog.width(), 400)
+        dialog.show()
+        QApplication.processEvents()
+        nav = dialog._navigation
+        before = dialog._wrap_flat_check.isChecked()
+        dialog._wrap_flat_check.setChecked(not before)
+        scroll = dialog._pages.currentWidget().verticalScrollBar()
+        self.assertGreater(scroll.maximum(), 0)
+        scroll.setValue(scroll.maximum())
+        position = scroll.value()
+        nav.setFocus()
+        QTest.keyClick(nav, Qt.Key.Key_Down)
+        self.assertEqual(dialog._pages.currentIndex(), 1)
+        QTest.keyClick(nav, Qt.Key.Key_Up)
+        self.assertEqual(dialog._pages.currentIndex(), 0)
+        self.assertEqual(scroll.value(), position)
+        self.assertEqual(dialog._wrap_flat_check.isChecked(), not before)
+        buttons = dialog.findChild(QDialogButtonBox)
+        self.assertGreater(buttons.geometry().top(), dialog._pages.geometry().bottom())
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).click()
+        self.assertFalse(self.settings.contains(KEY_EXTRACT_HERE_WRAP_FLAT))
 
     def test_flat_archive_preference_is_on_by_default_and_persisted_on_apply(self):
         dialog = self._dialog()

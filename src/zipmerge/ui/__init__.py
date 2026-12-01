@@ -1,52 +1,28 @@
-"""ZipMerge 界面层（Qt Widgets）。
+"""Qt Widgets UI and lazily loaded public components."""
 
-对外公开主窗口、各面板与导出执行入口，方便入口脚本与测试引用。
-设计系统（令牌 / QSS / 图标 / 主题）见 :mod:`zipmerge.ui.design`。
-"""
+from importlib import import_module
 
-from __future__ import annotations
 
-from .export_bar import ExportBar
-from .export_runner import (
-    ConflictDialog,
-    ExportWorker,
-    ProgressDialog,
-    prepare_options,
-    run_export_dialog,
-)
-from .extraction_runner import (
-    ExtractionProgressDialog,
-    ExtractionResult,
-    ExtractionWorker,
-    run_extraction_dialog,
-)
-from .main_window import LAYOUT_BOTTOM, LAYOUT_COLUMNS, MainWindow, WorkspaceTab
-from .preview_panel import PreviewPanel
-from .settings_dialog import SettingsDialog
-from .source_panel import SourcePanel
-from .target_panel import TargetPanel
-from .temporary_archive import TemporaryArchiveCard
-from .video_preview import VideoPreview
+_EXPORTS = {
+    "export_bar": ("ExportBar",),
+    "export_runner": ("ConflictDialog", "ExportWorker", "ProgressDialog", "prepare_options", "run_export_dialog"),
+    "extraction_runner": ("ExtractionProgressDialog", "ExtractionResult", "ExtractionWorker", "run_extraction_dialog"),
+    "main_window": ("LAYOUT_BOTTOM", "LAYOUT_COLUMNS", "MainWindow", "WorkspaceTab"),
+    "preview_panel": ("PreviewPanel",),
+    "settings_dialog": ("SettingsDialog",),
+    "source_panel": ("SourcePanel",),
+    "target_panel": ("TargetPanel",),
+    "temporary_archive": ("TemporaryArchiveCard",),
+    "video_preview": ("VideoPreview",),
+}
+_MODULE_FOR_EXPORT = {name: module for module, names in _EXPORTS.items() for name in names}
+__all__ = list(_MODULE_FOR_EXPORT)
 
-__all__ = [
-    "ConflictDialog",
-    "ExportBar",
-    "ExportWorker",
-    "ExtractionProgressDialog",
-    "ExtractionResult",
-    "ExtractionWorker",
-    "LAYOUT_BOTTOM",
-    "LAYOUT_COLUMNS",
-    "MainWindow",
-    "ProgressDialog",
-    "PreviewPanel",
-    "SettingsDialog",
-    "SourcePanel",
-    "TargetPanel",
-    "TemporaryArchiveCard",
-    "VideoPreview",
-    "WorkspaceTab",
-    "prepare_options",
-    "run_export_dialog",
-    "run_extraction_dialog",
-]
+
+def __getattr__(name: str):
+    module = _MODULE_FOR_EXPORT.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(f".{module}", __name__), name)
+    globals()[name] = value
+    return value

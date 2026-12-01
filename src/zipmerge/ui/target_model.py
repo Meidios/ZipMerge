@@ -24,8 +24,9 @@ VIDEO_EXT = {
 }
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".psd", ".svg"}
 ARCHIVE_EXT = {".zip", ".7z", ".rar", ".tar", ".gz", ".bz2", ".xz", ".tgz", ".cab", ".iso"}
+MARKDOWN_EXT = {".md", ".markdown"}
 TEXT_EXT = {
-    ".txt", ".md", ".json", ".xml", ".csv", ".py", ".js", ".ts", ".html", ".css",
+    *MARKDOWN_EXT, ".txt", ".json", ".xml", ".csv", ".py", ".js", ".ts", ".html", ".css",
     ".c", ".h", ".cpp", ".hpp", ".cs", ".java", ".ini", ".yml", ".yaml", ".log", ".bat", ".sh",
 }
 

@@ -10,7 +10,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtGui import QMovie  # noqa: E402
+from PySide6.QtGui import QFont, QMovie  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from zipmerge.core import MergeSession  # noqa: E402
@@ -149,6 +149,41 @@ class PreviewPanelTests(unittest.TestCase):
         self.panel.show_node(self._node("图片.png"))
         self.assertEqual(self.panel._stack.currentIndex(), PreviewPanel._PAGE_IMAGE)
         self.assertIn("10×10", self.panel._subtitle.text())
+
+    def test_markdown_from_disk_and_archive_renders_structure(self) -> None:
+        text = (
+            "### 冰（18）\n\n| 名称 | 稀有 | 费用 | 效果 |\n|---|---|---|---|\n"
+            "| 霜华 | 普通 | 1 | 施加 3 层寒冷。 |\n\n"
+            "1. **直接冻结**：基础概率为 5%。\n2. 火焰与冻结\n\n---\n"
+        )
+        loose = self.tmp / "卡牌.MD"
+        loose.write_text(text, encoding="utf-8-sig")
+        self.session.import_disk_paths([loose])
+        source = self.tmp / "文档"
+        source.mkdir()
+        (source / "包内规则.markdown").write_bytes(text.encode("gbk"))
+        archive = self.tmp / "中文文档.zip"
+        create_archive(archive, "zip", source)
+        self.session.import_archive(archive)
+        for name in (loose.name, "包内规则.markdown"):
+            with self.subTest(name=name):
+                self.panel.show_node(self._node(name))
+                view = self.panel._stack.currentWidget()
+                self.assertIs(view, self.panel._markdown)
+                doc = view.document()
+                self.assertEqual(doc.firstBlock().blockFormat().headingLevel(), 3)
+                table = doc.find("霜华").currentTable()
+                self.assertEqual((table.rows(), table.columns()), (2, 4))
+                self.assertEqual(table.cellAt(1, 3).firstCursorPosition().block().text(), "施加 3 层寒冷。")
+                bold = doc.find("直接冻结")
+                self.assertEqual(bold.charFormat().fontWeight(), QFont.Weight.Bold)
+                self.assertEqual(bold.currentList().count(), 2)
+        raw = self.tmp / "普通.txt"
+        raw.write_text(text, encoding="utf-8")
+        self.session.import_disk_paths([raw])
+        self.panel.show_node(self._node(raw.name))
+        self.assertIs(self.panel._stack.currentWidget(), self.panel._text_view)
+        self.assertEqual(self.panel._text_view.toPlainText(), text)
 
     def test_gif_node_autoplays_and_stops_on_switch(self) -> None:
         self.panel.show_node(self._node("动画.gif"))

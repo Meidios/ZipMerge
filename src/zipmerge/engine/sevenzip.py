@@ -29,8 +29,6 @@ ProgressCallback = Callable[[int, str], None]
 
 _PERCENT_RE = re.compile(r"^\s*(\d{1,3})%")
 _SEPARATOR_RE = re.compile(r"^-{5,}$")
-# 7-Zip 的时间戳小数位为 7 位，Python 的 %f 只接受 1-6 位。
-_LONG_FRACTION_RE = re.compile(r"^(.*\.\d{6})\d+$")
 
 # 打包时使用的通配符：在 cwd=源目录 的前提下展开，包内不产生额外前缀。
 _PACK_MASK = ".\\*"
@@ -82,15 +80,15 @@ class ArchiveListing:
 
 def _parse_datetime(value: str) -> datetime | None:
     text = value.strip()
-    if not text:
+    if len(text) < 19 or text[10] != " ":
         return None
-    text = _LONG_FRACTION_RE.sub(r"\1", text)
-    for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
-        try:
-            return datetime.strptime(text, fmt)
-        except ValueError:
-            continue
-    return None
+    # 7-Zip prints ISO timestamps with up to seven fractional digits.
+    # fromisoformat truncates the fraction to microseconds.
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is None else None
 
 
 def _parse_int(value: str) -> int:
@@ -385,6 +383,7 @@ def extract_entries(
         "x",
         "-y",
         overwrite_switch,
+        *(["-bsp1"] if on_progress is not None else []),
         "-sccUTF-8",
         "-scsUTF-8",
         *(_password_switch(password)),

@@ -1,7 +1,7 @@
 # ZipMerge 开发方案
 
 > 多压缩包合并工作台 · Windows 桌面工具
-> 当前规格为 0.1.22，支持从资源管理器将多选文件和文件夹打成一个 ZIP。源码采用 MIT 许可证，中英文使用说明见 README.md 和 README.en.md。
+> 当前规格为 0.1.23，支持资源管理器批量解压和 Markdown 排版预览。源码采用 MIT 许可证，中英文使用说明见 README.md 和 README.en.md。
 > 最后更新于 2026-11-23
 
 ---
@@ -60,7 +60,7 @@ Bandizip / 7-Zip / WinRAR 均以「单个压缩包」为中心组织交互，多
 | 临时目录 | 默认 `%TEMP%\ZipMerge`，随标签页关闭清理，可配置 |
 | 默认打开方式 | 注册关联 + 引导确认、打开方式对话框，两种入口都提供 |
 | 自定义后缀 | 完全系统级注册 |
-| 右键菜单 | 精简三项（见 8.3） |
+| 右键菜单 | 根据所选文件类型和数量显示操作（见 8.3） |
 | Win11 新式右键菜单 | 不做，只做经典菜单 |
 | 升级方式 | 检查 GitHub 正式版，由用户选择是否打开已校验的安装包进行覆盖安装 |
 | 注册逻辑归属 | 程序内统一管理，安装器不写注册表 |
@@ -240,6 +240,7 @@ Selected target rows use a solid token-derived background in ancestor indentatio
 | 类型 | 行为 |
 | --- | --- |
 | 文本 / 代码 | 上限 5 MB，自动识别 UTF-8 / GBK，等宽只读显示 |
+| Markdown（.md / .markdown） | 沿用文本预览的编码检测和大小上限。按 GitHub 风格排版标题、表格、列表、粗体和代码块；磁盘文件和包内条目均可只读预览。 |
 | 图片 | Pillow 校验与静态解码；GIF 由 QMovie 按原帧时长和循环信息自动播放，自适应缩放并限制解码尺寸 |
 | Word | DOCX / DOCM 只读显示正文、段落、制表符、换行与表格文字；DOC 通过 Windows 内容筛选器显示文本 |
 | Excel | XLSX / XLSM 可切换可见工作表，按原行列坐标显示单元格值。公式优先显示文件内的缓存结果；无缓存时显示公式文本。XLS 通过 Windows 内容筛选器显示文本 |
@@ -308,6 +309,7 @@ The waveform ruler uses decoded duration and available label width. Stereo lanes
 
 新建文件夹、重命名、删除、剪切 / 复制 / 粘贴、跨目录拖拽、多选批量移动、重排顺序；约 50 步撤销 / 重做栈；每行显示来源包角标，右键可「在源包中定位」，选中所属压缩包，不展开包内条目。
 
+- 目标树标题和操作按钮下方显示文件夹、文件总数与「已选 N 项」。空间足够时计数并排，空间不足时将「已选 N 项」整体放到下一行。选中的文件或文件夹各计一项，同时选中的后代归入已选父目录；清空选择时显示 0。
 - 多选后批量删除 / 剪切 / 复制：右键点已选中项不塌缩选区，操作作用于整个选中集；空白处右键先清空选区回到根，新建文件夹落在根；
 - 拖入、粘贴、移动、摊平或单项重命名使同一目录出现同名文件时，按 Windows 大小写不敏感语义统计本次全部冲突并只提示一次；可选「覆盖旧文件」或「重命名新文件」（`name_1.ext`），取消则整次操作不生效，覆盖与重命名都必须可撤销；
 - 双击或右键「打开」用系统默认程序打开（打包内条目先解压到暂存区）；重命名保留 F2 与右键菜单；
@@ -367,6 +369,8 @@ Storage: `export/templates` retains the naming fields, date mode (today/off), an
 
 ### 7.8 设置页（五组，全部由程序内统一管理）
 
+左侧导航依次显示系统集成、临时目录、常规、预览和密码，每项使用 Fluent 图标和横排文字。打开设置时默认选中系统集成。点击分组或在侧栏按上下方向键切换右侧内容，长页面可独立滚动。切换分组保留正在编辑的设置，确定和取消按钮固定在右下方。
+
 **系统集成**
 
 - 设为默认打开方式：两个入口（打开系统「打开方式」对话框 / 跳转系统「默认应用」设置页）+ 一键撤销；
@@ -405,7 +409,7 @@ Storage: `export/templates` retains the naming fields, date mode (today/off), an
 
 ### 8.1 文件关联
 
-- 安装器完成文件复制后调用 `ZipMerge.exe --install-context-menus`。首次安装由 `ShellIntegration` 注册打包、添加到会话、打开和解压四个菜单，并写入一次性引导标记。覆盖安装时按原有关联范围与菜单设置更新命令和组件路径。
+- 安装器完成文件复制后调用 `ZipMerge.exe --install-context-menus`。首次安装由 `ShellIntegration` 注册打包、添加到会话、打开和解压四类命令，并写入一次性引导标记。覆盖安装时按原有关联范围与菜单设置更新命令和组件路径。
 - 安装后首次正常启动分两步询问：是否登记全部受支持格式、是否前往系统页面将 ZipMerge 设为默认压缩软件；拒绝格式关联不影响默认右键菜单；
 - `HKCU\Software\Classes\ZipMerge.Archive` 作为 ProgID，含 `DefaultIcon`（指向 `<安装目录>\_internal\assets\icons\ZipMergeArchive.ico`）与 `shell\open\command`（指向 `<安装目录>\ZipMerge.exe`）；
 - 对每个启用格式，向 `HKCU\Software\Classes\.<ext>\OpenWithProgids` 写入 `ZipMerge.Archive`；
@@ -434,14 +438,23 @@ Explorer Add to Current Merge Session: register `ZipMerge.AddToSession` under bo
 
 | 菜单项 | 注册位置 | 出现范围 |
 | --- | --- | --- |
-| 用 ZipMerge 打包为〈文件名〉 | `AllFilesystemObjects/shell/ZipMerge.CompressHere` | 单选或多选文件、文件夹 |
+| 打包为〈文件名〉 | `AllFilesystemObjects/shell/ZipMerge.CompressHere` | 单选或多选文件、文件夹 |
 | 添加到当前合并会话 | `HKCU\Software\Classes\*\shell\ZipMerge.AddToSession` | 所有文件类型 |
 | 用 ZipMerge 打开 | 各受支持扩展名的 `SystemFileAssociations\.<ext>\shell\ZipMerge.Open` | 仅压缩包文件 |
-| 解压到此处 | 各受支持扩展名的 `SystemFileAssociations\.<ext>\shell\ZipMerge.ExtractHere` | 仅压缩包文件 |
+| 解压到此处 | 各受支持扩展名的 `SystemFileAssociations\.<ext>\shell\ZipMerge.ExtractHere` | 单选压缩包 |
+| 解压到单独目录 | AllFilesystemObjects 下的 ZipMerge.ExtractSeparate | 多选压缩包 |
+| 解压到统一目录 | AllFilesystemObjects 下的 ZipMerge.ExtractUnified | 多选压缩包 |
+| 解压到... | AllFilesystemObjects 下的 ZipMerge.ExtractTo | 单选或多选压缩包 |
 
-打包菜单由 `ShellIntegration` 在 HKCU 登记动态命令与 DLL。其余三个菜单通过 `MUIVerb`、`Icon` 和 `command` 注册，首次安装默认开启，可在设置里单独开关。格式专用菜单覆盖全部受支持后缀。
+系统集成设置里的「解压菜单」统一控制四个解压命令。原生菜单检查整个选择，支持混选不同压缩格式，包括用户登记的自定义后缀。选区含普通文件或目录时隐藏批量解压。
+
+「解压到单独目录」在每个包旁建立以包名命名的目录，包含嵌套目录的包也按此处理。「解压到统一目录」把所选内容直接合并到右键焦点包旁的同名目录。命名采用资源管理器传入的选择首项，去掉扩展名，保留包内相对路径。
+
+「解压到...」默认填入焦点包所在目录，支持输入或浏览路径。单选直接写入所选目录。多选默认每包建同名目录，也可以选择合并到所选目录。同一目标下的同名包分目录时依次追加 _2、_3。合并时遇到同名文件，在写盘前统一选择跳过、覆盖或取消。跳过保留先写入的文件，覆盖保留后写入的文件；目录与文件同名或目标命中所选源包时停止。
 
 「解压到此处」独立运行 `--extract-here "%1"`。非空压缩包仅含根层文件时，默认解压到压缩包旁的同名目录。设置 → 系统集成 → 右键菜单可关闭此行为。含显式目录或嵌套路径的包直接按原结构解压。沿用解压前的路径类型与已有文件冲突检查，默认跳过已有文件，用户可选择覆盖。加密包现场询问密码，执行过程可取消。
+
+同一个解压窗口从读取压缩包目录开始显示。读目录与检查目标路径在后台执行，可取消。计划直接使用包内清单，按目录缓存路径状态。开始解压后显示 7-Zip 报告的百分比、已处理条目数及当前条目。文件数、总大小和压缩包大小来自清单，已处理大小、平均速度及剩余时间按百分比估算。使用内置 7-Zip 的默认 CPU 线程分配。
 
 右键菜单的 `Icon` 指向随包分发的应用图标 `assets/icons/ZipMerge.ico`（绝对路径），仅在 ico 缺失时回退到 exe；ProgID `DefaultIcon` 独立指向 `assets/icons/ZipMergeArchive.ico`。源码运行时 exe 是 python.exe，直接指向它只会显示 Python 的图标。
 
@@ -463,6 +476,7 @@ Explorer Add to Current Merge Session: register `ZipMerge.AddToSession` under bo
 | 右键（所有文件） | `HKCU\Software\Classes\*\shell\ZipMerge.AddToSession` |
 | 右键（仅压缩包） | `HKCU\Software\Classes\SystemFileAssociations\.<ext>\shell\ZipMerge.Open` |
 | 右键解压（仅压缩包） | `HKCU\Software\Classes\SystemFileAssociations\.<ext>\shell\ZipMerge.ExtractHere` |
+| 多选及自选目录解压 | `HKCU\Software\Classes\AllFilesystemObjects\shell` 下的 ExtractSeparate、ExtractUnified、ExtractTo 三个 ZipMerge 命令，见 8.3 |
 | 程序设置 | `HKCU\Software\ZipMerge`（QSettings） |
 
 ### 8.6 临时目录
@@ -601,7 +615,7 @@ WAV 信息栏能准确显示 `WAV · mono/stereo · 44.1/48kHz · 16/24bit · �
 
 ### 12.5 系统集成验收
 
-验收首次安装时，检查四个右键菜单的适用范围及首次引导。格式关联和默认应用的四种选择组合均须验证，其中「设为默认」进入 Windows 确认页面。核对打开方式候选、系统默认应用列表、「显示更多选项」中的菜单名称与实际执行结果。撤销及卸载应清除对应键。覆盖安装保留用户关闭的菜单并刷新图标。
+验收首次安装时，检查单选、多选和混选时各右键命令的适用范围及首次引导。格式关联和默认应用的四种选择组合均须验证，其中「设为默认」进入 Windows 确认页面。核对打开方式候选、系统默认应用列表、「显示更多选项」中的菜单名称与实际执行结果。撤销及卸载应清除对应键。覆盖安装保留用户关闭的菜单并刷新图标。
 
 ### 12.6 中文编码验收
 

@@ -3,7 +3,7 @@
 分组：系统集成 / 临时目录 / 常规 / 预览 / 密码。对话框只收集输入，点「确定」后由
 SettingsDialog.apply 一次性落盘并同步注册表；取消不留半套修改。
 
-视觉全部走设计令牌（QSS 已覆盖 QDialog / QGroupBox / QTabWidget / QCheckBox /
+视觉全部走设计令牌（QSS 已覆盖 QDialog / QGroupBox / QListWidget / QCheckBox /
 QSpinBox / QComboBox），本文件不硬编码颜色与圆角，间距取自当前度量。
 """
 
@@ -12,7 +12,7 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QUrl
+from PySide6.QtCore import QItemSelectionModel, QProcess, QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -31,8 +31,9 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
-    QTabWidget,
+    QStackedWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -96,6 +97,14 @@ _FORMAT_COLUMNS = 4
 _FALLBACK_SUFFIX = ".zip"
 
 
+class _SettingsNavigation(QListWidget):
+    def selectionCommand(self, index, event=None):  # noqa: N802 - Qt override
+        # A visible page always has a selected entry, including after Ctrl+click.
+        if index.isValid():
+            return QItemSelectionModel.SelectionFlag.ClearAndSelect
+        return QItemSelectionModel.SelectionFlag.NoUpdate
+
+
 class SettingsDialog(QDialog):
     """五组设置对话框；只有 apply 方法会写入设置与注册表。"""
 
@@ -126,12 +135,33 @@ class SettingsDialog(QDialog):
         self._checks: dict[str, QCheckBox] = {}
         self._accent_value: str = "" if theme.accent_is_system else theme.accent
 
-        self._tabs = QTabWidget(self)
-        self._tabs.addTab(self._build_integration_page(status), tr("系统集成"))
-        self._tabs.addTab(self._build_temp_page(), tr("临时目录"))
-        self._tabs.addTab(self._build_general_page(), tr("常规"))
-        self._tabs.addTab(self._build_preview_page(), tr("预览"))
-        self._tabs.addTab(self._build_password_page(), tr("密码"))
+        m = self._m
+        self._navigation = _SettingsNavigation()
+        self._navigation.setObjectName("settingsNavigation")
+        self._navigation.setAccessibleName(self.windowTitle())
+        self._navigation.setIconSize(QSize(m.icon_md, m.icon_md))
+        self._navigation.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._navigation.setMouseTracking(True)
+        self._pages = QStackedWidget()
+        for label, icon_name, page in (
+            (tr("系统集成"), "plug_connected", self._build_integration_page(status)),
+            (tr("临时目录"), "folder", self._build_temp_page()),
+            (tr("常规"), "settings", self._build_general_page()),
+            (tr("预览"), "eye", self._build_preview_page()),
+            (tr("密码"), "lock_closed", self._build_password_page()),
+        ):
+            icon = design_icon(icon_name, m.icon_md, theme.palette().text_primary)
+            self._navigation.addItem(QListWidgetItem(icon, label))
+            area = QScrollArea()
+            area.setObjectName("settingsPage")
+            area.setAccessibleName(label)
+            area.setWidgetResizable(True)
+            area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            page.setProperty("role", "workspace")
+            area.setWidget(page)
+            self._pages.addWidget(area)
+        self._navigation.currentRowChanged.connect(self._pages.setCurrentIndex)
+        self._navigation.setCurrentRow(0)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
@@ -144,11 +174,38 @@ class SettingsDialog(QDialog):
         ok_button.setText(tr("确定"))
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("取消"))
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(self._m.space_md, self._m.space_md, self._m.space_md, self._m.space_md)
-        layout.setSpacing(self._m.space_sm)
-        layout.addWidget(self._tabs, 1)
-        layout.addWidget(buttons)
+        title = QLabel(self.windowTitle())
+        title.setProperty("variant", "subtitle")
+        title.setIndent(m.space_md)
+        title.setBuddy(self._navigation)
+        sidebar = QVBoxLayout()
+        sidebar.setSpacing(m.space_md)
+        sidebar.addWidget(title)
+        sidebar.addWidget(self._navigation, 1)
+        content = QVBoxLayout()
+        content.setSpacing(m.space_sm)
+        content.addWidget(self._pages, 1)
+        content.addWidget(buttons)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(m.space_md, m.space_lg, m.space_md, m.space_md)
+        layout.setSpacing(m.space_md)
+        layout.addLayout(sidebar)
+        layout.addLayout(content, 1)
+
+        self.ensurePolished()
+        sidebar_width = max(m.control_height * 5, self._navigation.sizeHintForColumn(0) + m.space_md)
+        self._navigation.setFixedWidth(sidebar_width)
+        # Keep long translations readable at the configured font size.
+        page_width = max(
+            self._pages.widget(i).widget().minimumSizeHint().width()
+            for i in range(self._pages.count())
+        )
+        scroll_width = self._pages.currentWidget().verticalScrollBar().sizeHint().width()
+        content_width = max(m.control_height * 19, page_width + scroll_width)
+        available = self.screen().availableGeometry().size() - QSize(m.space_xl * 2, m.space_xl * 2)
+        preferred = QSize(sidebar_width + content_width + m.space_md * 3, m.control_height * 23)
+        self.resize(preferred.boundedTo(available))
+        self._navigation.setFocus(Qt.FocusReason.OtherFocusReason)
 
     # ---- 系统集成 ---------------------------------------------------
     def _build_integration_page(self, status: ShellStatus) -> QWidget:
@@ -195,7 +252,7 @@ class SettingsDialog(QDialog):
         self._add_session_check.setChecked(bool(status.add_to_session))
         self._open_with_check = QCheckBox(tr("用 ZipMerge 打开（受支持格式）"))
         self._open_with_check.setChecked(bool(status.open_with))
-        self._extract_here_check = QCheckBox(tr("解压到此处（受支持格式）"))
+        self._extract_here_check = QCheckBox(tr("解压菜单（受支持格式）"))
         self._extract_here_check.setChecked(bool(status.extract_here))
         menu_layout.addWidget(self._add_session_check)
         menu_layout.addWidget(self._open_with_check)
@@ -325,8 +382,8 @@ class SettingsDialog(QDialog):
                       else tr("右键「添加到当前合并会话」已关闭"))
         pieces.append(tr("右键「用 ZipMerge 打开」已开启") if status.open_with
                       else tr("右键「用 ZipMerge 打开」已关闭"))
-        pieces.append(tr("右键「解压到此处」已开启") if status.extract_here
-                      else tr("右键「解压到此处」已关闭"))
+        pieces.append(tr("右键解压菜单已开启") if status.extract_here
+                      else tr("右键解压菜单已关闭"))
         pieces.append(tr("已登记到系统「默认应用」") if status.capabilities
                       else tr("未登记到系统「默认应用」"))
         return tr("；").join(pieces) + tr("。")
