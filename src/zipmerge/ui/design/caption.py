@@ -80,7 +80,6 @@ class WindowsCaption:
             wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
         ]
         self.user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-        self.user.GetClientRect.argtypes = self.user.GetWindowRect.argtypes
         self.user.ScreenToClient.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
         self.user.IsZoomed.argtypes = [wintypes.HWND]
         self.user.GetDpiForWindow.argtypes = [wintypes.HWND]
@@ -110,22 +109,24 @@ class WindowsCaption:
     def sync_button_bounds(self) -> None:
         """Reserve the native buttons' actual client area in Qt logical pixels."""
         hwnd = int(self.window.winId())
-        bounds, frame, client = wintypes.RECT(), wintypes.RECT(), wintypes.RECT()
+        bounds, frame = wintypes.RECT(), wintypes.RECT()
         result = self.dwm.DwmGetWindowAttribute(
             hwnd, DWMWA_CAPTION_BUTTON_BOUNDS, ctypes.byref(bounds), ctypes.sizeof(bounds)
         )
         if result or bounds.right <= bounds.left or not self.user.GetWindowRect(hwnd, ctypes.byref(frame)):
             return
         corner = wintypes.POINT(frame.left + bounds.left, frame.top + bounds.bottom)
-        self.user.ScreenToClient(hwnd, ctypes.byref(corner))
-        self.user.GetClientRect(hwnd, ctypes.byref(client))
+        if not self.user.ScreenToClient(hwnd, ctypes.byref(corner)):
+            return
         ratio = self.window.devicePixelRatioF()
-        inset = max(0, round((client.right - corner.x) / ratio))
+        corner_in_row = self.title_row.mapFrom(self.window, QPoint(round(corner.x / ratio), round(corner.y / ratio)))
+        # A maximized Qt layout can retain a minimum width wider than the desktop.
+        inset = max(0, self.title_row.width() - corner_in_row.x())
         layout = self.title_row.layout()
         margins = layout.contentsMargins()
         if margins.right() != inset:
             layout.setContentsMargins(margins.left(), margins.top(), inset, margins.bottom())
-        bottom = max(0, round(corner.y / ratio))
+        bottom = max(0, corner_in_row.y())
         if self.title_row.system_caption_height != bottom:
             self.title_row.system_caption_height = bottom
             self.title_row.update()
@@ -169,10 +170,9 @@ class WindowsCaption:
         row_pos = self.title_row.mapFrom(self.window, pos)
         if not self.title_row.rect().contains(row_pos):
             return None
-        if row_pos.x() >= self.title_row.width() - self.title_row.layout().contentsMargins().right():
-            hit = self._system_button_at(msg.hWnd, x, y)
-            if hit is not None:
-                return True, hit
+        hit = self._system_button_at(msg.hWnd, x, y)
+        if hit is not None:
+            return True, hit
         if not self.user.IsZoomed(msg.hWnd):
             dpi = self.user.GetDpiForWindow(msg.hWnd)
             border = (self.user.GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi)
