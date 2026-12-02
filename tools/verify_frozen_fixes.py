@@ -62,6 +62,7 @@ class BundleLoader(importlib.abc.MetaPathFinder, importlib.abc.Loader):
 def verify_caption_input(window):
     """Exercise both HWNDs even on desktops where the test window is obscured."""
     from ctypes import wintypes
+    from PySide6.QtCore import QPoint
     from PySide6.QtWidgets import QApplication
 
     caption = getattr(window, "_caption", None)
@@ -78,17 +79,29 @@ def verify_caption_input(window):
     hwnd = int(window.winId())
     row = window.menuWidget()
     child = int(row.winId())  # Opening a dialog can create this child HWND in the application.
+
+    def screen_point(point):
+        ratio = row.devicePixelRatioF()
+        native = wintypes.POINT(round(point.x() * ratio), round(point.y() * ratio))
+        assert user.ClientToScreen(child, ctypes.byref(native))
+        return native
+
     for show in (window.showNormal, window.showMaximized):
         show()
         QApplication.processEvents()
         info = _TitleBarInfoEx()
         info.cbSize = ctypes.sizeof(info)
         user.SendMessageW(hwnd, WM_GETTITLEBARINFOEX, 0, ctypes.addressof(info))
-        center = row.rect().center()
-        ratio = window.devicePixelRatioF()
-        drag = wintypes.POINT(round(center.x() * ratio), round(center.y() * ratio))
-        assert user.ClientToScreen(hwnd, ctypes.byref(drag))
-        points = [("drag", drag, 2)]
+        # On a narrow desktop the midpoint of the row can be the Redo button.
+        # Exercise the actual space between the history controls and Settings.
+        layout = row.layout()
+        space = next(layout.itemAt(i).geometry() for i in range(layout.count()) if layout.itemAt(i).spacerItem())
+        drag = QPoint(space.center().x(), row.rect().center().y())
+        assert space.width() > 0 and row.childAt(drag) is None, ("no draggable space", space, drag)
+        points = [("drag", screen_point(drag), 2)]
+        for label, control in (("menu", window.menuBar()), ("redo", window._history_buttons[-1]),
+                               ("settings", window.settings_button)):
+            points.append((label, screen_point(control.mapTo(row, control.rect().center())), 1))
         for label, index, expected in (("minimize", 2, 8), ("maximize/restore", 3, 9), ("close", 5, 20)):
             r = info.rgrect[index]
             assert r.right > r.left and r.bottom > r.top, (label, "missing native button")
@@ -96,7 +109,8 @@ def verify_caption_input(window):
         for label, point, expected in points:
             position = ((point.y & 0xffff) << 16) | (point.x & 0xffff)
             assert user.SendMessageW(child, WM_NCHITTEST, 0, position) == -1, (label, "child consumed input")
-            assert user.SendMessageW(hwnd, WM_NCHITTEST, 0, position) == expected, (label, "wrong native action")
+            actual = user.SendMessageW(hwnd, WM_NCHITTEST, 0, position)
+            assert actual == expected, (label, expected, actual, point.x, point.y, row.size(), row.devicePixelRatioF())
             receiver = user.WindowFromPoint(point)
             if receiver and user.GetAncestor(receiver, 2) == hwnd:
                 assert user.SendMessageW(receiver, WM_NCHITTEST, 0, position) == expected, (label, "mouse routing")
