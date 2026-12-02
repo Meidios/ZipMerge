@@ -80,8 +80,8 @@ class LanguageTests(unittest.TestCase):
             window.close()
             self.addCleanup(set_lookup, None)
             for code, file_menu, header, settings_title in (
-                    ("en", "&File", "Name", "Settings"), ("zh_TW", "檔案(&F)", "名稱", "設定"),
-                    ("zh_CN", "文件(&F)", "名称", "设置")):
+                    ("en", "&File", "Name", "Settings"), ("zh_TW", "檔案", "名稱", "設定"),
+                    ("zh_CN", "文件", "名称", "设置")):
                 settings.set_value(KEY_LANGUAGE, code)
                 settings.sync()
                 reopened = Settings("ZipMergeTest", "Language")

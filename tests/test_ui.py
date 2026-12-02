@@ -16,9 +16,9 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QModelIndex, Qt  # noqa: E402
+from PySide6.QtCore import QModelIndex, QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox  # noqa: E402
 
 from zipmerge.core import MergeSession, NamingFields, render_filename  # noqa: E402
 from zipmerge.engine import create_archive  # noqa: E402
@@ -160,11 +160,72 @@ class ExportBarTests(unittest.TestCase):
         self.assertEqual(self.bar.build_options().fmt, "zip")
         self.assertEqual(self.bar.build_options().level, DEFAULT_LEVEL)
 
-    def test_custom_template_label_has_reserved_width_and_single_menu_indicator(self) -> None:
-        self.assertGreaterEqual(
-            self.bar._template_combo.minimumContentsLength(), len("（自定义）")
-        )
-        self.assertEqual(self.bar._template_menu_button.objectName(), "templateMenuButton")
+    def test_template_dropdown_and_editor_share_the_template_row(self) -> None:
+        self.bar.resize(1180, 160)
+        self.bar.show()
+        QApplication.processEvents()
+        combo, gear = self.bar._template_combo, self.bar._template_button
+        self.assertGreaterEqual(combo.minimumContentsLength(), len("（自定义）"))
+        self.assertLess(combo.geometry().right(), gear.geometry().left())
+        self.assertAlmostEqual(combo.geometry().center().y(), gear.geometry().center().y(), delta=1)
+        self.assertEqual(gear.accessibleName(), "编辑命名模板")
+
+        QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+        menu = QApplication.activePopupWidget()
+        self.assertIsInstance(menu, QMenu)
+        items = menu.actions()
+        self.assertEqual([item.text() for item in items[:2]], ["（自定义）", "默认"])
+        self.assertTrue(items[0].isChecked())
+        self.assertTrue(items[2].isSeparator())
+        self.assertEqual([action.text() for action in items[3:]],
+                         ["另存为模板…", "保存当前设置到模板", "重命名模板…", "删除模板"])
+        self.assertEqual([action.isEnabled() for action in items[3:]], [True, True, False, False])
+        QTest.keyClick(menu, Qt.Key.Key_Escape)
+        self.assertIsNone(combo.currentData())
+        with mock.patch.object(QInputDialog, "getText", return_value=("{项目名}", True)):
+            QTest.mouseClick(gear, Qt.MouseButton.LeftButton)
+        self.bar._project_edit.setText("测试")
+        self.assertEqual(self.bar.output_filename(), "测试.zip")
+
+    def test_template_menu_commands_operate_on_the_selection(self) -> None:
+        self.bar.show()
+        combo = self.bar._template_combo
+
+        def run_command(command):
+            QTest.keyClick(combo, Qt.Key.Key_Space)
+            menu = QApplication.activePopupWidget()
+            self.assertIsInstance(menu, QMenu)
+            menu.setActiveAction(next(a for a in combo.actions() if a.text() == command))
+            QTest.keyClick(menu, Qt.Key.Key_Return)
+            self.assertFalse(menu.isVisible())
+
+        with mock.patch.object(QInputDialog, "getText", return_value=("SFX & UI", True)):
+            run_command("另存为模板…")
+        self.assertEqual(combo.currentData(), "SFX & UI")
+        combo.setCurrentIndex(0)
+        QTest.keyClick(combo, Qt.Key.Key_Space)
+        menu = QApplication.activePopupWidget()
+        QTest.keyClicks(menu, "sfx")
+        self.assertEqual(menu.activeAction().data(), "SFX & UI")
+        self.assertIsNone(combo.currentData())
+        QTest.keyClick(menu, Qt.Key.Key_Return)
+        self.assertEqual(combo.currentData(), "SFX & UI")
+        run_command("保存当前设置到模板")
+        with mock.patch.object(QInputDialog, "getText", return_value=("删除模板", True)):
+            run_command("重命名模板…")
+        self.assertEqual(combo.currentData(), "删除模板")
+        combo.setCurrentIndex(0)
+        self.assertFalse(self.bar._act_delete_template.isEnabled())
+        QTest.keyClick(combo, Qt.Key.Key_End)
+        self.assertEqual(combo.currentData(), "删除模板")
+        self.assertTrue(self.bar._act_delete_template.isEnabled())
+        with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
+            run_command("删除模板")
+        self.assertEqual(combo.currentData(), "删除模板")
+        with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            run_command("删除模板")
+        self.assertIsNone(combo.currentData())
+        self.assertEqual(combo.findData("删除模板"), -1)
 
     def test_content_tag_suggested_from_source_names(self) -> None:
         self.assertEqual(self.bar.fields().content, "SFX")
@@ -180,7 +241,7 @@ class ExportBarTests(unittest.TestCase):
         self.bar._format_combo.setCurrentIndex(index)
         self.assertEqual(self.bar.target_path().suffix, ".7z")
         self.assertEqual(self.bar.build_options().fmt, "7z")
-        self.assertTrue(self.bar._preview_edit.text().endswith(".7z"))
+        self.assertTrue(self.bar._path_field.filename.text().endswith(".7z"))
 
     def test_level_selected_persists(self) -> None:
         self.bar._level_combo.setCurrentIndex(self.bar._level_combo.findData(9))
@@ -201,6 +262,64 @@ class ExportBarTests(unittest.TestCase):
         self.assertEqual(self.bar.output_directory(), self.tmp / "out")
         self.assertEqual(self.bar.target_path().parent, self.tmp / "out")
 
+    def test_joined_path_tracks_native_directory_and_generated_name(self) -> None:
+        field = self.bar._path_field
+        self.assertTrue(field.filename.isReadOnly())
+        paths = [str(self.tmp / "项目.v2" / "音效"), self.tmp.as_posix() + "/", ".", ""]
+        if os.name == "nt":
+            paths.extend(["C:\\", "C:", r"\\studio\素材"])
+        for raw in paths:
+            with self.subTest(directory=raw):
+                field.directory.setText(raw)
+                target = self.bar.build_options().output_path
+                self.assertEqual(field.directory.text(), raw)
+                self.assertEqual(field.filename.text(), target.name)
+                self.assertEqual(Path(field.directory.display_prefix + field.filename.text()), target)
+                self.assertEqual(field.toolTip().splitlines()[0], str(target))
+
+    def test_export_controls_rejoin_after_the_window_is_widened(self) -> None:
+        self.bar.show()
+        layout = self.bar.layout()
+        controls = [self.bar._path_field, self.bar._format_combo, self.bar._level_combo,
+                    self.bar._password_button, self.bar._temporary_button, self.bar._export_button]
+
+        def row(width):
+            self.bar.resize(width, layout.heightForWidth(width))
+            QApplication.processEvents()
+            return [w.geometry().center().y() for w in controls]
+
+        wide = max(1360, self.bar.sizeHint().width())
+        before = row(wide)
+        self.assertLessEqual(max(before) - min(before), 1)
+        narrow = row(self.bar.minimumSizeHint().width())
+        self.assertLess(narrow[0], narrow[-1])
+        self.assertEqual(row(wide), before)
+
+    def test_browse_and_copy_the_combined_path(self) -> None:
+        field = self.bar._path_field
+        folder = self.tmp / "交付.最终"
+        folder.mkdir()
+        with mock.patch.object(export_bar_module.QFileDialog, "getExistingDirectory", return_value=str(folder)):
+            field.browse.click()
+        self.bar._project_edit.setText("林间风声")
+        self.bar._format_combo.setCurrentIndex(self.bar._format_combo.findData("7z"))
+        target = self.bar.build_options().output_path
+        self.assertEqual(self.settings.value(KEY_OUTPUT_DIR), str(folder))
+        self.assertEqual(field.directory.display_prefix + field.filename.text(), str(target))
+        self.assertEqual(target.suffix, ".7z")
+        self.assertIn("林间风声", target.name)
+
+        def choose_copy():
+            menu = QApplication.activePopupWidget()
+            menu.setActiveAction(menu.actions()[-1])
+            QTest.keyClick(menu, Qt.Key.Key_Return)
+
+        with mock.patch.object(QApplication, "clipboard") as clipboard:
+            for segment in (field.directory, field.filename):
+                QTimer.singleShot(0, choose_copy)
+                segment.customContextMenuRequested.emit(QPoint(1, 1))
+            self.assertEqual(clipboard.return_value.setText.call_args_list, [mock.call(str(target))] * 2)
+
     def test_existing_file_marks_preview_warning(self) -> None:
         out_dir = self.tmp / "out"
         out_dir.mkdir()
@@ -208,7 +327,11 @@ class ExportBarTests(unittest.TestCase):
         self.bar._on_dir_changed()
         self.bar.target_path().write_bytes(b"x")
         self.bar._update_preview()
-        self.assertEqual(self.bar._preview_edit.property("variant"), "warning")
+        self.assertTrue(self.bar._path_field.property("conflict"))
+        self.assertEqual(self.bar._path_field.filename.text(), self.bar.target_path().name)
+        self.assertIn("已存在同名文件", self.bar._path_field.toolTip())
+        self.bar._project_edit.setText("唯一文件名")
+        self.assertFalse(self.bar._path_field.property("conflict"))
 
     def test_build_options_uses_session_stage_dir(self) -> None:
         self.assertIsNotNone(self.bar.build_options().stage_dir)
@@ -364,7 +487,7 @@ class ExportBarTests(unittest.TestCase):
             self.assertNotIn("date", bar.current_template_entry("rolling"))
             today.return_value = NamingFields(date="20261113")
             bar._date_timer.timeout.emit()
-            self.assertEqual(bar._preview_edit.text(), "20261113_v1.zip")
+            self.assertEqual(bar._path_field.filename.text(), "20261113_v1.zip")
             self.assertEqual(bar._template_combo.currentData(), "rolling")
             bar.reload_settings()
             self.assertEqual(bar.fields().date, "20261113")
@@ -380,7 +503,7 @@ class ExportBarTests(unittest.TestCase):
                          ["无", *(f"v{i}" for i in range(1, 11)), "Demo", "Final", "自定义"])
         bar._date_toggle.trigger()
         bar._version_combo.setCurrentIndex(bar._version_combo.findData("none"))
-        self.assertEqual(bar._preview_edit.text(), "SFX.zip")
+        self.assertEqual(bar._path_field.filename.text(), "SFX.zip")
         self.assertTrue(bar.save_template("no suffix"))
         bar._date_toggle.trigger()
         bar._version_combo.setCurrentText("Final")
@@ -393,9 +516,9 @@ class ExportBarTests(unittest.TestCase):
         with mock.patch.object(NamingFields, "today", return_value=NamingFields(date="20261114")):
             other._date_timer.timeout.emit()
             self.assertEqual(other._date_edit.text(), "20261114")
-            self.assertEqual(other._preview_edit.text(), "SFX.zip")
+            self.assertEqual(other._path_field.filename.text(), "SFX.zip")
             other._date_toggle.trigger()
-            self.assertEqual(other._preview_edit.text(), "SFX_20261114.zip")
+            self.assertEqual(other._path_field.filename.text(), "SFX_20261114.zip")
 
     def test_custom_version_is_user_text_not_a_preset_or_control_label(self) -> None:
         bar = self.bar
@@ -404,7 +527,7 @@ class ExportBarTests(unittest.TestCase):
         self.assertTrue(bar._version_combo.isEditable())
         self.assertEqual(bar.base_name(), "SFX")
         bar._version_combo.lineEdit().setText("审听 RC2")
-        self.assertEqual(bar._preview_edit.text(), "SFX_审听 RC2.zip")
+        self.assertEqual(bar._path_field.filename.text(), "SFX_审听 RC2.zip")
         self.assertTrue(bar.save_template("review"))
         bar._version_combo.setCurrentIndex(bar._version_combo.findData("v10"))
         self.assertFalse(bar._version_combo.isEditable())

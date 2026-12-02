@@ -1,7 +1,6 @@
-"""设置对话框：五组设置的统一编辑入口（PLAN 7.8）。
+"""设置对话框：程序偏好、快捷键与帮助页面的统一入口（PLAN 7.8）。
 
-分组：系统集成 / 临时目录 / 常规 / 预览 / 密码。对话框只收集输入，点「确定」后由
-SettingsDialog.apply 一次性落盘并同步注册表；取消不留半套修改。
+偏好与快捷键由全局保存统一提交。手动检查更新、反馈和日志操作即时执行。
 
 视觉全部走设计令牌（QSS 已覆盖 QDialog / QGroupBox / QListWidget / QCheckBox /
 QSpinBox / QComboBox），本文件不硬编码颜色与圆角，间距取自当前度量。
@@ -12,7 +11,7 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QItemSelectionModel, QProcess, QSize, Qt, QUrl
+from PySide6.QtCore import QEvent, QProcess, QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -31,6 +30,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QScrollArea,
     QSpinBox,
     QStackedWidget,
@@ -69,11 +69,16 @@ from ..util.settings import (
     KEY_TEMP_CLEAN_ON_CLOSE,
     KEY_TEMP_ROOT,
     KEY_THEME_MODE,
+    KEY_UPDATE_AUTO,
     Settings,
 )
 from ..util.tempdir import clear_dir, default_root, dir_size
 from . import fmt
 from .language import LANGUAGES
+from .design.caption import CaptionRow, WindowsCaption
+from .design.icons import navigation_icon
+from .design.settings_navigation import SettingsNavigation, SettingsTitle
+from .design.widgets import ParagraphLabel, available_screen_size
 from .design import (
     DENSITIES,
     FONT_SCALE_MAX,
@@ -86,6 +91,10 @@ from .design import (
 )
 from .export_bar import DEFAULT_LEVEL, FORMATS, LEVELS
 from .main_window import LAYOUTS, LAYOUT_LABELS, MODE_LABELS
+from .settings_info import AboutPage, FeedbackPage, GuidePage, UpdatesPage
+from .settings_shortcuts import ShortcutPage
+from .shortcuts import load_bindings, save_bindings
+from .update_checker import UpdateChecker
 
 #: 界面密度的显示名
 _DENSITY_LABELS = {"comfortable": "舒适", "compact": "紧凑"}
@@ -97,16 +106,8 @@ _FORMAT_COLUMNS = 4
 _FALLBACK_SUFFIX = ".zip"
 
 
-class _SettingsNavigation(QListWidget):
-    def selectionCommand(self, index, event=None):  # noqa: N802 - Qt override
-        # A visible page always has a selected entry, including after Ctrl+click.
-        if index.isValid():
-            return QItemSelectionModel.SelectionFlag.ClearAndSelect
-        return QItemSelectionModel.SelectionFlag.NoUpdate
-
-
 class SettingsDialog(QDialog):
-    """五组设置对话框；只有 apply 方法会写入设置与注册表。"""
+    """Stage preferences until Save, while explicit help and update actions run immediately."""
 
     def __init__(
         self,
@@ -116,6 +117,7 @@ class SettingsDialog(QDialog):
         integration: ShellIntegration | None = None,
         temp_root: Path | None = None,
         parent=None,
+        page=None,
     ) -> None:
         super().__init__(parent)
         self.settings = settings
@@ -125,8 +127,12 @@ class SettingsDialog(QDialog):
         self._temp_root = Path(temp_root) if temp_root else self._read_temp_root()
 
         self.setWindowTitle(tr("设置"))
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.CustomizeWindowHint
+                            | Qt.WindowType.WindowTitleHint | Qt.WindowType.WindowCloseButtonHint)
+        # Qt 6.10's Windows plugin forces a maximize box for an unbounded
+        # QWindow, even with CustomizeWindowHint. Retain drag resizing.
+        self.setMaximumHeight(self.maximumHeight() - 1)
         self.setModal(True)
-        self.setStyleSheet(theme.stylesheet())
 
         status = self.integration.status()
         self._registered: set[str] = set(status.extensions)
@@ -136,32 +142,53 @@ class SettingsDialog(QDialog):
         self._accent_value: str = "" if theme.accent_is_system else theme.accent
 
         m = self._m
-        self._navigation = _SettingsNavigation()
-        self._navigation.setObjectName("settingsNavigation")
+        self._navigation = SettingsNavigation(theme)
         self._navigation.setAccessibleName(self.windowTitle())
-        self._navigation.setIconSize(QSize(m.icon_md, m.icon_md))
-        self._navigation.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._navigation.setMouseTracking(True)
         self._pages = QStackedWidget()
-        for label, icon_name, page in (
-            (tr("系统集成"), "plug_connected", self._build_integration_page(status)),
-            (tr("临时目录"), "folder", self._build_temp_page()),
-            (tr("常规"), "settings", self._build_general_page()),
-            (tr("预览"), "eye", self._build_preview_page()),
-            (tr("密码"), "lock_closed", self._build_password_page()),
+        self._pages.setObjectName("settingsContents")
+        self._page_rows = {}
+        self.shortcut_page = ShortcutPage(load_bindings(settings))
+        self.guide_page = GuidePage(self.shortcut_page.bindings)
+        self.shortcut_page.edited.connect(lambda: self.guide_page.refresh(self.shortcut_page.bindings))
+        self.checker = getattr(parent, "updates", None) or UpdateChecker(self)
+        self.updates_page = UpdatesPage(self.checker, settings)
+        self.feedback_page = FeedbackPage(theme, getattr(parent, "diagnostic_archives", lambda: ()))
+        self.about_page = AboutPage()
+        for key, label, section in (
+            ("integration", tr("系统集成"), self._build_integration_page(status)),
+            ("temp", tr("临时目录"), self._build_temp_page()),
+            ("general", tr("常规"), self._build_general_page()),
+            ("preview", tr("预览"), self._build_preview_page()),
+            ("password", tr("密码"), self._build_password_page()),
+            ("shortcuts", tr("快捷键"), self.shortcut_page),
+            ("guide", tr("使用说明"), self.guide_page),
+            ("updates", tr("更新"), self.updates_page),
+            ("feedback", tr("问题反馈"), self.feedback_page),
+            ("about", tr("关于"), self.about_page),
         ):
-            icon = design_icon(icon_name, m.icon_md, theme.palette().text_primary)
-            self._navigation.addItem(QListWidgetItem(icon, label))
+            self._page_rows[key] = self._navigation.count()
+            item = QListWidgetItem(label)
+            item.setToolTip(label)
+            self._navigation.addItem(item)
+            section.setAccessibleName(label)
+            if key in ("shortcuts", "updates"):
+                section.setProperty("role", "settingsPage")
+                self._pages.addWidget(section)
+                continue
             area = QScrollArea()
             area.setObjectName("settingsPage")
             area.setAccessibleName(label)
             area.setWidgetResizable(True)
             area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            page.setProperty("role", "workspace")
-            area.setWidget(page)
+            section.setProperty("role", "settingsPage")
+            if key not in ("guide", "feedback", "about"):
+                heading = QLabel(label)
+                heading.setProperty("variant", "subtitle")
+                section.layout().insertWidget(0, heading)
+            area.setWidget(section)
             self._pages.addWidget(area)
         self._navigation.currentRowChanged.connect(self._pages.setCurrentIndex)
-        self._navigation.setCurrentRow(0)
+        self._navigation.setCurrentRow(self._page_rows.get(page, 0))
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
@@ -169,51 +196,123 @@ class SettingsDialog(QDialog):
         )
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
+        buttons.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        buttons.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
         ok_button.setProperty("variant", "primary")
-        ok_button.setText(tr("确定"))
+        ok_button.setText(tr("保存"))
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("取消"))
 
-        title = QLabel(self.windowTitle())
-        title.setProperty("variant", "subtitle")
-        title.setIndent(m.space_md)
-        title.setBuddy(self._navigation)
-        sidebar = QVBoxLayout()
-        sidebar.setSpacing(m.space_md)
-        sidebar.addWidget(title)
-        sidebar.addWidget(self._navigation, 1)
-        content = QVBoxLayout()
-        content.setSpacing(m.space_sm)
-        content.addWidget(self._pages, 1)
-        content.addWidget(buttons)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(m.space_md, m.space_lg, m.space_md, m.space_md)
-        layout.setSpacing(m.space_md)
-        layout.addLayout(sidebar)
-        layout.addLayout(content, 1)
+        columns = QHBoxLayout()
+        columns.setSpacing(m.space_inline)
+        columns.addWidget(self._navigation)
+        columns.addWidget(self._pages, 1)
+        frame = QVBoxLayout(self)
+        frame.setContentsMargins(0, 0, 0, 0)
+        frame.setSpacing(0)
+        title_row = CaptionRow(self)
+        title_row.setMinimumHeight(m.dialog_caption_height)
+        header = QHBoxLayout(title_row)
+        header.setContentsMargins(m.settings_title_inset, 0, m.caption_button_width, 0)
+        title = SettingsTitle(self.windowTitle(), theme)
+        header.addWidget(title, 0, Qt.AlignmentFlag.AlignLeft)
+        header.addStretch()
+        self._caption = WindowsCaption.attach(self, title_row)
+        frame.addWidget(title_row)
+        title_row.setVisible(self._caption is not None)
+        content = QWidget(self)
+        content.setProperty("role", "workspace")
+        content.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        frame.addWidget(content, 1)
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(m.space_sm, m.space_xs, m.space_md, m.space_md)
+        layout.setSpacing(m.space_sm)
+        layout.addLayout(columns, 1)
+        footer = QHBoxLayout()
+        self.reset_shortcuts = QPushButton(tr("恢复本页默认值"))
+        self.reset_shortcuts.setAutoDefault(False)
+        self.reset_shortcuts.clicked.connect(lambda: self.shortcut_page.reset())
+        footer.addWidget(self.reset_shortcuts)
+        self._pages.currentChanged.connect(self._page_changed)
+        self._page_changed(self._pages.currentIndex())
+        footer.addStretch()
+        footer.addWidget(buttons)
+        layout.addLayout(footer)
 
+        self._refresh_theme()
+        theme.changed.connect(self._refresh_theme)
         self.ensurePolished()
-        sidebar_width = max(m.control_height * 5, self._navigation.sizeHintForColumn(0) + m.space_md)
+        sidebar_width = max(m.nav_width, self._navigation.sizeHintForColumn(0) + m.space_lg)
+        self._sidebar_width = sidebar_width
         self._navigation.setFixedWidth(sidebar_width)
         # Keep long translations readable at the configured font size.
         page_width = max(
             self._pages.widget(i).widget().minimumSizeHint().width()
-            for i in range(self._pages.count())
+            for i in range(self._page_rows["shortcuts"])
         )
-        scroll_width = self._pages.currentWidget().verticalScrollBar().sizeHint().width()
-        content_width = max(m.control_height * 19, page_width + scroll_width)
-        available = self.screen().availableGeometry().size() - QSize(m.space_xl * 2, m.space_xl * 2)
-        preferred = QSize(sidebar_width + content_width + m.space_md * 3, m.control_height * 23)
+        area = self._pages.widget(0)
+        scroll_width = area.verticalScrollBar().sizeHint().width() + 2 * area.frameWidth()
+        insets = self._pages.contentsMargins()
+        content_width = max(m.control_height * 19, page_width + scroll_width + insets.left() + insets.right())
+        available = available_screen_size(self) - QSize(m.space_xl * 2, m.space_xl * 2)
+        preferred = QSize(max(820, sidebar_width + content_width + 2 * m.space_md + columns.spacing()), 700)
+        self.setMinimumSize(QSize(580, 390).boundedTo(available))
+        if self._caption is not None:
+            self.winId()
         self.resize(preferred.boundedTo(available))
         self._navigation.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _page_changed(self, row):
+        self.reset_shortcuts.setVisible(row == self._page_rows["shortcuts"])
+
+    def resizeEvent(self, event):  # noqa: N802
+        if hasattr(self, "_sidebar_width"):
+            self._navigation.setFixedWidth(min(self._sidebar_width, max(self._m.nav_width, self.width() // 4)))
+        super().resizeEvent(event)
+
+    def reject(self):
+        if self.shortcut_page.editor is not None:
+            self.shortcut_page.editor.dismiss()
+            return
+        super().reject()
+
+    def nativeEvent(self, event_type, message):  # noqa: N802
+        caption = getattr(self, "_caption", None)
+        if caption is not None:
+            result = caption.handle(message)
+            if result is not None:
+                return result
+        return super().nativeEvent(event_type, message)
+
+    def showEvent(self, event):  # noqa: N802
+        super().showEvent(event)
+        if self._caption is not None:
+            self._caption.apply(self.theme.palette().chrome)
+
+    def event(self, event):
+        result = super().event(event)
+        if (event.type() == QEvent.Type.DevicePixelRatioChange and self.isVisible()
+                and getattr(self, "_caption", None) is not None):
+            self._caption.apply(self.theme.palette().chrome)
+        return result
+
+    def _refresh_theme(self):
+        stylesheet = self.theme.stylesheet() if self.theme.application is None else ""
+        if self.styleSheet() != stylesheet:
+            self.setStyleSheet(stylesheet)
+        color = self.theme.palette().text_secondary
+        if self._caption is not None and self.isVisible():
+            self._caption.apply(self.theme.palette().chrome)
+        for page, row in self._page_rows.items():
+            self._navigation.item(row).setIcon(navigation_icon(page, color))
+        for button in self.findChildren(QToolButton, "browseFolder"):
+            button.setIcon(design_icon("folder_open", self._m.icon_sm, color))
 
     # ---- 系统集成 ---------------------------------------------------
     def _build_integration_page(self, status: ShellStatus) -> QWidget:
         page, layout = self._page()
 
-        self._status_label = QLabel(self._status_text())
-        self._status_label.setProperty("variant", "secondary")
-        self._status_label.setWordWrap(True)
+        self._status_label = ParagraphLabel(self._status_text())
         layout.addWidget(self._status_label)
 
         formats = QGroupBox(tr("关联格式"))
@@ -267,9 +366,7 @@ class SettingsDialog(QDialog):
         default_app = QGroupBox(tr("默认打开方式"))
         default_layout = QVBoxLayout(default_app)
         default_layout.setSpacing(self._m.space_sm)
-        hint = QLabel(tr("系统不允许程序静默抢占默认程序，需要在这里手动确认一次。"))
-        hint.setProperty("variant", "secondary")
-        hint.setWordWrap(True)
+        hint = ParagraphLabel(tr("系统不允许程序静默抢占默认程序，需要在这里手动确认一次。"))
         default_layout.addWidget(hint)
         open_as_button = QPushButton(tr("打开「打开方式」对话框…"))
         open_as_button.clicked.connect(self._open_as_dialog)
@@ -397,9 +494,10 @@ class SettingsDialog(QDialog):
         form.setSpacing(self._m.space_sm)
         self._temp_edit = QLineEdit(str(self._temp_root))
         browse = QToolButton()
+        browse.setObjectName("browseFolder")
         browse.setProperty("variant", "ghost")
         browse.setToolTip(tr("选择临时目录"))
-        browse.setIcon(design_icon("folder_open", self._m.icon_sm, self.theme.palette().text_secondary))
+        browse.setAccessibleName(browse.toolTip())
         browse.clicked.connect(self._prompt_temp_root)
         row = QWidget()
         row_layout = QHBoxLayout(row)
@@ -464,17 +562,18 @@ class SettingsDialog(QDialog):
     def _build_general_page(self) -> QWidget:
         page, layout = self._page()
 
-        language_form = QFormLayout()
+        language_card = QGroupBox(tr("界面语言"))
+        language_form = QVBoxLayout(language_card)
         self._language_combo = QComboBox()
         self._language_combo.addItem(tr("跟随系统"), "system")
         for code, native_name in LANGUAGES.items():
             self._language_combo.addItem(native_name, code)
         self._select(self._language_combo, self.settings.value(KEY_LANGUAGE, "system"), "system")
-        language_form.addRow(tr("界面语言"), self._language_combo)
-        hint = QLabel(tr("更改语言后，下次启动 ZipMerge 时生效。"))
-        hint.setProperty("variant", "secondary")
-        language_form.addRow("", hint)
-        layout.addLayout(language_form)
+        self._language_combo.setAccessibleName(tr("界面语言"))
+        language_form.addWidget(self._language_combo)
+        hint = ParagraphLabel(tr("更改语言后，下次启动 ZipMerge 时生效。"))
+        language_form.addWidget(hint)
+        layout.addWidget(language_card)
 
         export_group = QGroupBox(tr("导出默认值"))
         export_form = QFormLayout(export_group)
@@ -483,9 +582,10 @@ class SettingsDialog(QDialog):
         self._output_edit.setPlaceholderText(tr("例如 D:\\交付"))
         self._output_edit.setClearButtonEnabled(True)
         browse = QToolButton()
+        browse.setObjectName("browseFolder")
         browse.setProperty("variant", "ghost")
         browse.setToolTip(tr("选择输出文件夹"))
-        browse.setIcon(design_icon("folder_open", self._m.icon_sm, self.theme.palette().text_secondary))
+        browse.setAccessibleName(browse.toolTip())
         browse.clicked.connect(self._prompt_output_dir)
         output_row = QWidget()
         output_layout = QHBoxLayout(output_row)
@@ -545,7 +645,7 @@ class SettingsDialog(QDialog):
         self._font_spin.setValue(self.theme.font_scale)
         appearance_form.addRow(tr("界面字号"), self._font_spin)
 
-        font_label = QLabel(ui_family())
+        font_label = QLabel(f"Inter / {ui_family()}")
         font_label.setProperty("variant", "secondary")
         appearance_form.addRow(tr("界面字体"), font_label)
         layout.addWidget(appearance)
@@ -588,7 +688,9 @@ class SettingsDialog(QDialog):
     # ---- 预览 -------------------------------------------------------
     def _build_preview_page(self) -> QWidget:
         page, layout = self._page()
-        form = QFormLayout()
+        card = QWidget()
+        card.setProperty("role", "settingsCard")
+        form = QFormLayout(card)
         form.setSpacing(self._m.space_sm)
 
         self._text_spin = QSpinBox()
@@ -621,11 +723,11 @@ class SettingsDialog(QDialog):
             )
         )
         self._video_limit_spin.setToolTip(
-            tr("压缩包内不超过此大小的视频可自动提取；实际解码在按空格或播放后开始")
+            tr("压缩包内不超过此大小的视频可自动提取，开始播放时才解码。")
         )
         form.addRow(tr("视频自动提取上限"), self._video_limit_spin)
 
-        layout.addLayout(form)
+        layout.addWidget(card)
         layout.addStretch(1)
         return page
 
@@ -634,11 +736,13 @@ class SettingsDialog(QDialog):
         page, layout = self._page()
         self._remember_check = QCheckBox(tr("在本会话内记住为加密包输入的密码"))
         self._remember_check.setChecked(self._read_bool(KEY_REMEMBER_PASSWORD, False))
-        hint = QLabel(tr("密码只保留在内存里，关闭程序即失效，不写入磁盘。"))
-        hint.setProperty("variant", "secondary")
-        hint.setWordWrap(True)
-        layout.addWidget(self._remember_check)
-        layout.addWidget(hint)
+        hint = ParagraphLabel(tr("密码只保留在内存里，关闭程序即失效，不写入磁盘。"))
+        card = QWidget()
+        card.setProperty("role", "settingsCard")
+        fields = QVBoxLayout(card)
+        fields.addWidget(self._remember_check)
+        fields.addWidget(hint)
+        layout.addWidget(card)
         layout.addStretch(1)
         return page
 
@@ -663,6 +767,11 @@ class SettingsDialog(QDialog):
         )
 
     def _apply_settings(self) -> None:
+        save_bindings(self.settings, self.shortcut_page.bindings)
+        auto = self.updates_page.auto.isChecked()
+        self.settings.set_value(KEY_UPDATE_AUTO, auto)
+        if self.checker.auto_action is not None:
+            self.checker.auto_action.setChecked(auto)
         self.settings.set_value(KEY_EXTRACT_HERE_WRAP_FLAT, self._wrap_flat_check.isChecked())
         self.settings.set_value(KEY_LANGUAGE, self._language_combo.currentData())
         self.settings.set_value(KEY_TEMP_ROOT, self._temp_edit.text().strip())

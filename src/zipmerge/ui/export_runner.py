@@ -23,7 +23,6 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QMessageBox,
-    QProgressBar,
     QPushButton,
     QRadioButton,
     QTableWidget,
@@ -33,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from zipmerge.i18n import tr
+from .design.widgets import TaskProgress
 from ..core import (
     Conflict,
     ConflictKind,
@@ -117,7 +117,8 @@ class ProgressDialog(QDialog):
         self._label = QLabel(message or tr("正在准备导出…"))
         self._label.setTextFormat(Qt.TextFormat.PlainText)
         self._label.setWordWrap(True)
-        self._bar = QProgressBar()
+        self._progress = TaskProgress()
+        self._bar = self._progress.bar
         self._bar.setRange(0, 100)
         self._bar.setValue(0)
         self._cancel_button = QPushButton(tr("取消"))
@@ -132,7 +133,7 @@ class ProgressDialog(QDialog):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(10)
         layout.addWidget(self._label)
-        layout.addWidget(self._bar)
+        layout.addWidget(self._progress)
         layout.addLayout(bottom)
 
     def set_progress(self, percent: int, text: str) -> None:

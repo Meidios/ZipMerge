@@ -19,11 +19,14 @@ from PySide6.QtCore import (  # noqa: E402
     QByteArray,
     QItemSelectionModel,
     QMimeData,
+    QPoint,
     QPointF,
+    QTimer,
     Qt,
 )
 from PySide6.QtGui import QDropEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QTabBar  # noqa: E402
 
 from zipmerge.engine import create_archive  # noqa: E402
 from zipmerge.ui.design import ThemeService  # noqa: E402
@@ -81,6 +84,35 @@ class MainWindowTests(unittest.TestCase):
         self.addCleanup(self.window.deleteLater)
         self.addCleanup(self.window.close)
 
+    def test_saved_shortcuts_update_existing_tabs_new_tabs_and_real_input(self):
+        from zipmerge.ui.settings_dialog import SettingsDialog
+        window = self.window
+        window.show()
+        window.activateWindow()
+        _app.processEvents()
+        first = window.current_tab()
+        def edit():
+            dialog = _app.activeModalWidget()
+            dialog.shortcut_page.bindings.update(new_tab=("Ctrl+J", "Alt+MouseMiddle"), rename=("F6",))
+            dialog.accept()
+        QTimer.singleShot(0, edit)
+        with mock.patch.object(SettingsDialog, "_apply_integration", lambda self: None):
+            window._open_settings("shortcuts")
+        window.activateWindow()
+        _app.processEvents()
+        self.assertEqual(first.target_panel._shortcut_rename.key().toString(), "F6")
+        self.assertEqual(window.act_new_tab.shortcut().toString(), "Ctrl+J")
+        view = first.target_panel.view
+        view.setFocus()
+        QTest.keyClick(view, Qt.Key.Key_T, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(window._tabs.count(), 1)
+        QTest.keyClick(view, Qt.Key.Key_J, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(window._tabs.count(), 2)
+        second = window.current_tab()
+        self.assertEqual(second.target_panel._shortcut_rename.key().toString(), "F6")
+        QTest.mouseClick(second.target_panel.view.viewport(), Qt.MouseButton.MiddleButton, Qt.KeyboardModifier.AltModifier)
+        self.assertEqual(window._tabs.count(), 3)
+
     def _archive(self, name: str = "包A", text: str = "内容\n") -> Path:
         src = self.tmp / f"{name}-src"
         src.mkdir(parents=True, exist_ok=True)
@@ -93,6 +125,19 @@ class MainWindowTests(unittest.TestCase):
     def test_starts_with_one_tab(self) -> None:
         self.assertEqual(self.window._tabs.count(), 1)
         self.assertIsNotNone(self.window.current_tab())
+
+    def test_caption_gear_and_workspace_status_keep_existing_actions(self) -> None:
+        self.assertEqual([b.defaultAction() for b in self.window._history_buttons],
+                         [self.window.act_undo, self.window.act_redo])
+        self.assertNotIn(self.window.act_undo, self.window._toolbar.actions())
+        self.assertIs(self.window.settings_button.defaultAction(), self.window.act_settings)
+        self.assertEqual(self.window.settings_button.accessibleName(), "设置")
+        status = self.window.statusBar()
+        self.assertTrue(self.window._toolbar.isAncestorOf(status))
+        status.showMessage("已保存")
+        self.assertEqual(status.currentMessage(), "已保存")
+        status.clearMessage()
+        self.assertIn("0 个源包", self.window._status_label.text())
 
     def test_workspace_cards_have_uniform_outer_and_inner_gaps(self) -> None:
         tab = self.window.current_tab()
@@ -114,6 +159,51 @@ class MainWindowTests(unittest.TestCase):
         # 关掉最后一个标签会自动补一个新会话
         self.assertEqual(self.window._tabs.count(), 1)
         self.assertIsNotNone(self.window.current_tab())
+
+    def test_tab_strip_collapses_without_losing_status_or_the_remaining_session(self) -> None:
+        window = self.window
+        window.show()
+        _app.processEvents()
+        tabs, status = window._tabs, window.statusBar()
+        bar = tabs.tabBar()
+        first = window.current_tab()
+        self.assertFalse(bar.isVisible())
+        self.assertEqual(first.mapTo(tabs, QPoint()).y(), 0)
+        self.assertTrue(status.isVisible())
+        toolbar_width = window._toolbar.sizeHint().width()
+        window.act_new_tab.trigger()
+        _app.processEvents()
+        second = window.current_tab()
+        self.assertTrue(bar.isVisible())
+        self.assertIs(tabs.cornerWidget(), status)
+        self.assertGreater(status.height(), 0)
+        self.assertTrue(tabs.rect().contains(status.geometry()))
+        self.assertGreater(second.mapTo(tabs, QPoint()).y(), 0)
+
+        message = "正在处理选中的文件 " * 25
+        status.showMessage(message)
+        bar.moveTab(0, 1)
+        close = bar.tabButton(tabs.indexOf(first), QTabBar.ButtonPosition.RightSide)
+        self.assertGreaterEqual(close.width(), 32)
+        point = close.mapTo(window, close.rect().center())
+        QTest.mouseClick(window.windowHandle(), Qt.MouseButton.LeftButton, pos=point)
+        _app.processEvents()
+        self.assertEqual(tabs.count(), 1)
+        self.assertIs(window.current_tab(), second)
+        self.assertFalse(bar.isVisible())
+        self.assertEqual(second.mapTo(tabs, QPoint()).y(), 0)
+        self.assertTrue(window._toolbar.isAncestorOf(status))
+        self.assertTrue(status.isVisible())
+        self.assertEqual(status.currentMessage(), message)
+        self.assertEqual(window._toolbar.sizeHint().width(), toolbar_width)
+        status.clearMessage()
+        self.assertTrue(window._status_label.isVisible())
+
+        window.act_close_tab.trigger()
+        _app.processEvents()
+        self.assertEqual(tabs.count(), 1)
+        self.assertIsNot(window.current_tab(), second)
+        self.assertFalse(bar.isVisible())
 
     def test_closing_tab_always_cleans_delivery_when_other_temp_files_are_kept(self) -> None:
         self.settings.set_value(KEY_TEMP_CLEAN_ON_CLOSE, False)

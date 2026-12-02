@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from zipmerge.i18n import tr
+from .design.widgets import EmptyState
 from ..core import (
     ExtractionSelection,
     MergeSession,
@@ -126,6 +127,7 @@ class SourcePanel(QWidget):
 
         title = QLabel(tr("源包"))
         title.setProperty("variant", "subtitle")
+        title.setWordWrap(True)
 
         self._add_button = self._tool_button(tr("添加压缩包"))
         self._extract_button = self._tool_button(tr("解压所选到…"))
@@ -133,7 +135,7 @@ class SourcePanel(QWidget):
 
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
-        header.setSpacing(4)
+        header.setSpacing(COMFORTABLE.space_xs)
         header.addWidget(title)
         header.addStretch(1)
         header.addWidget(self._add_button)
@@ -170,13 +172,7 @@ class SourcePanel(QWidget):
         self._current_key: tuple[str, str] | None = None
         self._scroll_value = 0
 
-        self._empty_hint = QLabel(tr("把压缩包拖到这里，或点右上角添加"))
-        self._empty_hint.setProperty("variant", "disabled")
-        self._empty_hint.setProperty("role", "empty")
-        self._empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._empty_hint.setWordWrap(True)
-        # 空态提示浮在视图之上，但不能吃掉拖放事件，否则空的时候就没法拖包进来
-        self._empty_hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._empty_hint = EmptyState("folder_zip", tr("把压缩包拖到这里，或点右上角添加"))
 
         layout = QVBoxLayout(self)
         inset = COMFORTABLE.space_md
@@ -522,4 +518,5 @@ class SourcePanel(QWidget):
         button.setProperty("variant", "ghost")
         button.setAutoRaise(True)
         button.setToolTip(tooltip)
+        button.setAccessibleName(tooltip)
         return button

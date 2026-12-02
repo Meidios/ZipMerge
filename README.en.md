@@ -45,7 +45,7 @@ The virtual tree records source references and output paths, so organizing does 
 | Platform | Windows 10 / 11, x64; primarily tested on Windows 11 |
 | Interface language | Follows Windows by default. Choose Simplified Chinese, Traditional Chinese or English in Settings → General; restart to apply. |
 | Stack | Python 3.13, PySide6 / Qt Widgets, Pillow, and a standalone 7-Zip engine |
-| Current version | [0.1.23 release](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.23) |
+| Current version | [0.1.24 release](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.24) |
 
 RAR is read-only input; creating RAR archives is unsupported. Encrypted RAR, multipart RAR, and recovery records have not received dedicated validation. Audio and video playback depends on the Qt Multimedia FFmpeg backend and the source codec; not every codec is guaranteed to preview.
 
@@ -53,7 +53,7 @@ RAR is read-only input; creating RAR archives is unsupported. Encrypted RAR, mul
 
 Download the Windows x64 installer from [GitHub Releases](https://github.com/Meidios/ZipMerge/releases). The same page provides checksums, complete third-party notices, and corresponding source archives. The project's own code is MIT licensed; bundled third-party components retain their respective terms.
 
-Starting with 0.1.10, Help → Check for updates checks the latest stable release. Startup checks run in the background at most daily and can be turned off in Help. Download and verify the installer, skip that version, or visit its GitHub Release page. Export any session work you want to keep before proceeding with the installation wizard.
+Open **Settings → Updates** to check for a stable release, read the release history, or turn off background checks on startup. When an update is available, you can download the verified installer, skip that version, or visit its GitHub Release page. Export any session work you want to keep before proceeding with the installation wizard.
 
 The installer targets the current user and does not require administrator privileges. Manage shell integration in the app settings. On Windows 11, classic context-menu entries appear under **Show more options**. Setting ZipMerge as the default archive handler requires confirmation in Windows settings; it does not silently replace existing defaults.
 
@@ -77,7 +77,7 @@ $env:Path += ";C:\Program Files\7-Zip"
 .\.venv\Scripts\python.exe main.py
 ```
 
-`tools/fetch_vendor.py` downloads the 7-Zip engine, icon font, Noto fonts, and test fixtures using the URLs and fixed SHA-256 hashes in [config/sources.json](config/sources.json). Engine binaries and fonts are excluded from Git; source ZIP downloads also need this step. If upstream content changes and a hash fails, stop using that asset and verify its source rather than replacing the expected hash blindly.
+`tools/fetch_vendor.py` downloads the 7-Zip engine, icon font, Inter, Noto Sans SC, and test fixtures using the URLs and fixed SHA-256 hashes in [config/sources.json](config/sources.json). Run this step after cloning the repository or downloading the source ZIP. If upstream content changes and a hash fails, verify the asset against its source.
 
 The only third-party Python runtime dependencies are `PySide6==6.10.2` and `Pillow==12.1.0`. All archive operations invoke `vendor/7zip/7z.exe` from the project resources.
 

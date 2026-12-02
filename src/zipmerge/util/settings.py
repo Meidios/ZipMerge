@@ -10,6 +10,7 @@ ORG = "ZipMerge"
 APP = "ZipMerge"
 
 KEY_UPDATE_AUTO = "updates/check_on_start"
+KEY_SHORTCUTS = "input/shortcuts"
 KEY_LANGUAGE = "appearance/language"
 KEY_UPDATE_SKIPPED = "updates/skipped_version"
 KEY_LAST_RUN_VERSION = "updates/last_run_version"

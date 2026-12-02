@@ -33,6 +33,7 @@ from ..core import (
     TargetNode,
     materialize_directory,
 )
+from .design.fonts import tabular_font
 
 
 CLIPBOARD_MARKER = "application/x-zipmerge-clipboard-id"
@@ -150,6 +151,7 @@ class DragProgressDialog(QDialog):
         self._label = QLabel(tr("正在准备本地文件…"))
         self._label.setWordWrap(True)
         self._bar = QProgressBar()
+        self._bar.setFont(tabular_font(self._bar.font()))
         self._bar.setRange(0, 100)
         self._cancel = QPushButton(tr("取消"))
         self._cancel.clicked.connect(self.request_cancel)

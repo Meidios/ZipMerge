@@ -15,6 +15,7 @@ src/zipmerge/__init__.py 的 __version__ 生成，保证版本只有一处事实
 """
 
 import fnmatch
+import json
 from pathlib import Path
 
 import PySide6
@@ -22,7 +23,7 @@ import PySide6
 PROJECT = Path(SPECPATH).resolve().parent
 
 #: 随程序分发的资源目录：源码运行与打包运行共用 app_root() 同一套相对布局
-DATA_DIRS: tuple[str, ...] = ("assets/fonts", "assets/icons", "assets/preview", "vendor/7zip", "docs/releases")
+DATA_DIRS: tuple[str, ...] = ("assets/icons", "assets/preview", "vendor/7zip", "docs/releases")
 
 #: PySide6 中本项目用不到的模块（PLAN 11）。名称是 PySide6 子模块名，
 #: 会被拼成 "PySide6.<name>" 交给 Analysis(excludes=...)。
@@ -143,6 +144,11 @@ def _ffmpeg_binaries() -> list[tuple[str, str]]:
 
 
 datas: list[tuple[str, str]] = [(str(PROJECT / "build/shell/ZipMergeShell-v3.dll"), "shell")]
+assets = json.loads((PROJECT / "config/sources.json").read_text(encoding="utf-8"))["assets"]
+for asset in assets:
+    relative = Path(asset.get("dest", ""))
+    if relative.parent == Path("assets/fonts"):
+        datas.append((str(PROJECT / relative), "assets/fonts"))
 for language in ("en", "zh_TW"):
     datas.append((str(PROJECT / "assets/i18n" / f"zipmerge_{language}.qm"), "assets/i18n"))
 for _dir in DATA_DIRS:

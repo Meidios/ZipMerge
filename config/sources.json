@@ -30,20 +30,44 @@
       "sha256": "8ea1ab446c12c325b80d9d18aa149275cbbbd0e72b551572485b7b0ca9349818"
     },
     {
-      "name": "Noto Sans SC Regular",
-      "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf",
+      "name": "Inter-Regular",
+      "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/fonts/Inter-Regular.ttf",
       "kind": "file",
-      "dest": "assets/fonts/NotoSansSC-Regular.otf",
+      "dest": "assets/fonts/Inter-Regular.ttf",
       "license": "SIL Open Font License 1.1",
-      "sha256": "faa6c9df652116dde789d351359f3d7e5d2285a2b2a1f04a2d7244df706d5ea9"
+      "sha256": "40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82"
     },
     {
-      "name": "Noto Sans SC Medium",
-      "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/SubsetOTF/SC/NotoSansSC-Medium.otf",
+      "name": "Inter-Medium",
+      "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/fonts/Inter-Medium.ttf",
       "kind": "file",
-      "dest": "assets/fonts/NotoSansSC-Medium.otf",
+      "dest": "assets/fonts/Inter-Medium.ttf",
       "license": "SIL Open Font License 1.1",
-      "sha256": "7633f5a016d4dd95e685a69633d818aabc4644c4b08e26bd35b1b30c45ed5dda"
+      "sha256": "97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872"
+    },
+    {
+      "name": "Inter-SemiBold",
+      "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/fonts/Inter-SemiBold.ttf",
+      "kind": "file",
+      "dest": "assets/fonts/Inter-SemiBold.ttf",
+      "license": "SIL Open Font License 1.1",
+      "sha256": "78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3"
+    },
+    {
+      "name": "Inter-Bold",
+      "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/fonts/Inter-Bold.ttf",
+      "kind": "file",
+      "dest": "assets/fonts/Inter-Bold.ttf",
+      "license": "SIL Open Font License 1.1",
+      "sha256": "288316099b1e0a47a4716d159098005eef7c0066921f34e3200393dbdb01947f"
+    },
+    {
+      "name": "NotoSansSC",
+      "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/fonts/NotoSansSC.ttf",
+      "kind": "file",
+      "dest": "assets/fonts/NotoSansSC.ttf",
+      "license": "SIL Open Font License 1.1",
+      "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da"
     },
     {
       "name": "libarchive RAR4 基础测试样本（uuencode）",
@@ -62,7 +86,112 @@
       "sha256": "ec73ba623a8e8eee4909dcdf45f0526ff9adc1d856d054ce742e6c1ba1fb5fa8"
     }
   ],
+  "vendored_icons": [
+    {
+      "path": "assets/icons/settings-16-regular.svg",
+      "upstream": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/fb047fb395f45ccf1129f8eaee672c9dfa99152e/assets/Settings/SVG/ic_fluent_settings_16_regular.svg",
+      "variant": "FrameNote 提供的 currentColor 版本，保留原图路径",
+      "license": "licenses/Fluent-Icons.txt",
+      "sha256": "dc8e14a0234fb28f10d0b0209b7b7c3e00812cb20e9b1f5e6f1bd1f1645658ce"
+    },
+    {
+      "path": "assets/icons/caption-undo.svg",
+      "upstream": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ShortcutIcons.xaml",
+      "variant": "sc-undo",
+      "license": "licenses/Lucide.txt",
+      "sha256": "ac3834f0091e39a401d2b963e8e85a4ec3480348e3e494ed879c657b20663cce"
+    },
+    {
+      "path": "assets/icons/caption-redo.svg",
+      "upstream": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ShortcutIcons.xaml",
+      "variant": "sc-redo",
+      "license": "licenses/Lucide.txt",
+      "sha256": "095debe14435cecd269c6e7e5016c264b0e371942afd5bf5f70095ea419afba0"
+    },
+    {
+      "path": "assets/icons/github-mark.svg",
+      "upstream": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ShortcutIcons.xaml",
+      "variant": "github-mark (Octicons mark-github-16)",
+      "license": "licenses/Octicons.txt",
+      "sha256": "02d7c2854aca8dda1c75710c1b51429a9a10a35d4b0599fa8101c44daaeb53ae"
+    },
+    {
+      "path": "assets/icons/navigation/integration.svg",
+      "upstream": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ShortcutIcons.xaml",
+      "variant": "sc-linkTracks",
+      "license": "licenses/Lucide.txt",
+      "sha256": "2938de84f1037487a78bc6e34f31a916a0c835c49e47adadd4b75c5b947b56f1"
+    },
+    {
+      "path": "assets/icons/navigation/temp.svg",
+      "upstream": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ShortcutIcons.xaml",
+      "variant": "sc-open",
+      "license": "licenses/Lucide.txt",
+      "sha256": "7bc70aad63697a58393a5eebbeb00f8b977dacfd2185a558ce3a2f7ea02f920f"
+    },
+    {
+      "path": "assets/icons/navigation/general.svg",
+      "upstream": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ShortcutIcons.xaml",
+      "variant": "sc-settings",
+      "license": "licenses/Lucide.txt",
+      "sha256": "d1b5ea45eecf668c936cf2b67b66c84541e39d8a4169d04e770b1f06dcb8fda4"
+    },
+    {
+      "path": "assets/icons/navigation/preview.svg",
+      "upstream": "https://raw.githubusercontent.com/lucide-icons/lucide/f12b0de177fbc2a6795e99be065887e72b237123/icons/eye.svg",
+      "variant": "Lucide 0.468.0 · eye",
+      "license": "licenses/Lucide.txt",
+      "sha256": "d2dea669667aa0e0563a731c488d0cb4fed5c4dac7ff68d3f0754f300b17a0ed"
+    },
+    {
+      "path": "assets/icons/navigation/password.svg",
+      "upstream": "https://raw.githubusercontent.com/lucide-icons/lucide/f12b0de177fbc2a6795e99be065887e72b237123/icons/lock-keyhole.svg",
+      "variant": "Lucide 0.468.0 · lock-keyhole",
+      "license": "licenses/Lucide.txt",
+      "sha256": "38919bd3008e1d5dcbf987aba3a3fcfdb8eadc99bae4e682306108d0366655c4"
+    },
+    {
+      "path": "assets/icons/navigation/shortcuts.svg",
+      "upstream": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ShortcutIcons.xaml",
+      "variant": "sc-keyboard",
+      "license": "licenses/Lucide.txt",
+      "sha256": "7aef8060c71c4181e86271c2fbd667f352b11243cb1c413b6bfd66c69fa667e7"
+    },
+    {
+      "path": "assets/icons/navigation/guide.svg",
+      "upstream": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ShortcutIcons.xaml",
+      "variant": "sc-book",
+      "license": "licenses/Lucide.txt",
+      "sha256": "68882b2ac8cb206311ced4e56d5a0387a011502c5e85b7a01610d261bc4cb465"
+    },
+    {
+      "path": "assets/icons/navigation/updates.svg",
+      "upstream": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ShortcutIcons.xaml",
+      "variant": "sc-update",
+      "license": "licenses/Lucide.txt",
+      "sha256": "1530187628f8c8ede9a68590471c239e2addd7cdd33bcec40027e1e7015dd7d3"
+    },
+    {
+      "path": "assets/icons/navigation/feedback.svg",
+      "upstream": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ShortcutIcons.xaml",
+      "variant": "sc-feedback",
+      "license": "licenses/Lucide.txt",
+      "sha256": "a8db00fe06bababc351d967523973851b410ce20589cab4190cde58dafabdbdc"
+    },
+    {
+      "path": "assets/icons/navigation/about.svg",
+      "upstream": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ShortcutIcons.xaml",
+      "variant": "sc-info",
+      "license": "licenses/Lucide.txt",
+      "sha256": "9fa0989d1713d0a495edecbcdf646042ffb05a3a3e236251dc8580772124cbc7"
+    }
+  ],
   "license_texts": [
+    {
+      "path": "licenses/Inter-OFL.txt",
+      "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/fonts/Inter-OFL.txt",
+      "sha256": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a"
+    },
     {
       "path": "licenses/Fluent-Icons.txt",
       "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/main/LICENSE",
@@ -70,8 +199,8 @@
     },
     {
       "path": "licenses/Noto-OFL.txt",
-      "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/LICENSE",
-      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
+      "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/fonts/Noto-OFL.txt",
+      "sha256": "babcfe66c8a098b2fa279bc724a3a342f8124f77ce18941fbcc1bbb39823cded"
     },
     {
       "path": "licenses/Inno-Setup-Chinese.txt",
@@ -84,6 +213,16 @@
       "sha256": "926df5f888a7337fd4126a435202edf2847312be81a167df91a6d70cfa3f2ed3",
       "archive_member": "pillow-12.1.0.dist-info/licenses/LICENSE",
       "archive_sha256": "461f9dfdafa394c59cd6d818bdfdbab4028b83b02caadaff0ffd433faf4c9a7a"
+    },
+    {
+      "path": "licenses/Lucide.txt",
+      "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/icons/LUCIDE-LICENSE.txt",
+      "sha256": "1e7290b35280a048667bbf0ebabac1c7fd52a75300e8b2946ac165715997f2bc"
+    },
+    {
+      "path": "licenses/Octicons.txt",
+      "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/icons/OCTICONS-LICENSE.txt",
+      "sha256": "da259c8bd0de62713ccdcf88910aebca810644f98c2c912bad814fc79ea778df"
     }
   ],
   "release_sources": [

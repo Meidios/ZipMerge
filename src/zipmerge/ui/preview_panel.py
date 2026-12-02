@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from zipmerge.i18n import tr
+from .design.widgets import EmptyState, ParagraphLabel
 from .preview_volume import PreviewVolume
 from ..core import MergeSession, NodeKind, TargetNode
 from ..core.document_preview import DOCUMENT_EXT, LEGACY_EXT
@@ -349,6 +350,15 @@ class ImageView(QLabel):
         super().setPixmap(scaled)
 
 
+class _PreviewStack(QStackedWidget):
+    def minimumSizeHint(self):  # noqa: N802
+        hint = super().minimumSizeHint()
+        if self.currentWidget() is not None:
+            # In a bottom split only the visible preview needs vertical space.
+            hint.setHeight(self.currentWidget().minimumSizeHint().height())
+        return hint
+
+
 class PreviewPanel(QWidget):
     """展示当前选中节点的内容预览与元信息。"""
 
@@ -387,13 +397,14 @@ class PreviewPanel(QWidget):
         self._play_after_extract = False
         self._extract_jobs: dict[int, tuple[PreviewExtractWorker, PreviewExtraction]] = {}
 
-        self._title = QLabel("—")
+        self._title = QLabel(tr("预览"))
         self._title.setProperty("variant", "subtitle")
         self._title.setWordWrap(True)
         self._subtitle = QLabel(tr("选中一个文件即可预览"))
         self._subtitle.setProperty("variant", "secondary")
 
-        self._stack = QStackedWidget()
+        self._stack = _PreviewStack()
+        self._stack.currentChanged.connect(self._stack.updateGeometry)
         self._stack.addWidget(self._build_empty_page())
         self._stack.addWidget(self._build_text_page())
         self._stack.addWidget(self._build_image_page())
@@ -406,8 +417,9 @@ class PreviewPanel(QWidget):
         self._stack.addWidget(self._document)
         self._markdown = MarkdownView()
         self._stack.addWidget(self._markdown)
+        self._subtitle.hide()
+        self._stack.currentChanged.connect(lambda index: self._subtitle.setVisible(index != self._PAGE_EMPTY))
 
-        # 普通预览舞台透明落在面板表面；视频 / 波形等内容控件自行绘制暗画布。
         self._stage = QFrame()
         self._stage.setProperty("role", "preview")
         stage_layout = QVBoxLayout(self._stage)
@@ -459,7 +471,7 @@ class PreviewPanel(QWidget):
         self._begin_request()
         self._node = node
         if node is None:
-            self._title.setText("—")
+            self._title.setText(tr("预览"))
             self._subtitle.setText(tr("选中一个文件即可预览"))
             self._stack.setCurrentIndex(self._PAGE_EMPTY)
             return
@@ -487,7 +499,7 @@ class PreviewPanel(QWidget):
     def clear(self) -> None:
         self._begin_request()
         self._node = None
-        self._title.setText("—")
+        self._title.setText(tr("预览"))
         self._subtitle.setText(tr("选中一个文件即可预览"))
         self._stack.setCurrentIndex(self._PAGE_EMPTY)
 
@@ -520,19 +532,11 @@ class PreviewPanel(QWidget):
 
     # ---- 页面 -------------------------------------------------------
     def _build_empty_page(self) -> QWidget:
-        hint = QLabel(tr("选中目标结构里的文件即可在这里预览内容"))
-        hint.setProperty("variant", "disabled")
-        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hint.setWordWrap(True)
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.addStretch(1)
-        layout.addWidget(hint)
-        layout.addStretch(1)
-        return page
+        return EmptyState("eye", tr("选中目标结构里的文件即可在这里预览内容"))
 
     def _build_text_page(self) -> QWidget:
         self._text_view = QPlainTextEdit()
+        self._text_view.setProperty("role", "mono")
         self._text_view.setReadOnly(True)
         self._text_view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self._text_view.setFont(mono_font(12))
@@ -555,9 +559,7 @@ class PreviewPanel(QWidget):
         self._info_form = QFormLayout()
         self._info_form.setContentsMargins(4, 4, 4, 4)
         self._info_form.setSpacing(6)
-        self._info_note = QLabel("")
-        self._info_note.setProperty("variant", "secondary")
-        self._info_note.setWordWrap(True)
+        self._info_note = ParagraphLabel()
         outer.addLayout(self._info_form)
         outer.addWidget(self._info_note)
         outer.addStretch(1)

@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from .design import icon as design_icon
-from .design import mono_font
+from .design.fonts import tabular_font
 from .design.tokens import Palette, palette_for
 from .playback_audio import PreviewAudioOutput
 
@@ -101,8 +101,7 @@ class VideoPreview(QWidget):
 
         self._time_label = QLabel("00:00 / 00:00")
         self._time_label.setProperty("variant", "secondary")
-        self._time_label.setProperty("role", "mono")
-        self._time_label.setFont(mono_font(11))
+        self._time_label.setFont(tabular_font(self._time_label.font()))
 
         self._mute_button = QToolButton()
         self._mute_button.setProperty("variant", "ghost")
@@ -141,10 +140,12 @@ class VideoPreview(QWidget):
         video_layout.addLayout(controls)
 
         self._status_label = QLabel(tr("选择视频即可预览"))
+        self._status_label.setFont(tabular_font(self._status_label.font()))
         self._status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._status_label.setWordWrap(True)
         self._status_label.setProperty("variant", "secondary")
         self._progress = QProgressBar()
+        self._progress.setFont(tabular_font(self._progress.font()))
         self._progress.setRange(0, 100)
         self._progress.setTextVisible(True)
         self._progress.hide()

@@ -45,7 +45,7 @@ ZipMerge 是面向 Windows 的多压缩包合并与整理工具。把多个压�
 | 平台 | Windows 10 / 11，x64；主要在 Windows 11 验证 |
 | 界面语言 | 默认跟随系统；可在「设置 → 常规」选择简体中文、繁體中文或 English，重启后生效 |
 | 实现 | Python 3.13、PySide6 / Qt Widgets、Pillow、独立 7-Zip 引擎 |
-| 当前版本 | [0.1.23 正式版](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.23) |
+| 当前版本 | [0.1.24 正式版](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.24) |
 
 RAR 仅作只读输入，不支持生成 RAR；加密 RAR、多卷 RAR及恢复记录尚未专项验证。音视频格式能否播放取决于 Qt Multimedia 随附的 FFmpeg 后端及素材编码，不能保证所有编码均可预览。
 
@@ -53,7 +53,7 @@ RAR 仅作只读输入，不支持生成 RAR；加密 RAR、多卷 RAR及恢复�
 
 从 [GitHub Releases](https://github.com/Meidios/ZipMerge/releases) 下载 Windows x64 安装包；同页提供校验和、完整第三方许可与对应源码资料包。软件自有源码采用 MIT，安装包中第三方组件仍保留各自许可。
 
-从 0.1.10 起，可以在「帮助 → 检查更新」查找正式版。默认启动时后台检查（每天最多一次），可在「帮助」里关闭。发现新版时可下载安装、跳过该版本或打开 GitHub 发布页面。下载完成后校验安装包，再打开安装向导；请先导出需要保留的会话内容。
+在「设置 → 更新」可检查正式版、查看更新记录，或关闭启动时的后台检查。发现新版时可下载安装、跳过该版本或打开 GitHub 发布页面。下载完成后会校验安装包，再打开安装向导。请先导出需要保留的会话内容。
 
 安装版面向当前用户，不要求管理员权限。系统集成通过程序设置管理；Windows 11 的经典右键项位于“显示更多选项”。设为默认打开程序需要你在 Windows 系统设置中确认，ZipMerge 不会静默抢占已有默认程序。
 
@@ -77,7 +77,7 @@ $env:Path += ";C:\Program Files\7-Zip"
 .\.venv\Scripts\python.exe main.py
 ```
 
-`tools/fetch_vendor.py` 按 [config/sources.json](config/sources.json) 下载并校验固定 SHA-256 的 7-Zip、图标字体、Noto 字体与测试样本。二进制引擎和字体不存入 Git，源码 ZIP 下载后也需要执行此步骤。上游文件变化导致哈希不符时，应停止使用该资源并核对来源，不要直接重写锁定哈希。
+`tools/fetch_vendor.py` 按 [config/sources.json](config/sources.json) 下载并校验固定 SHA-256 的 7-Zip、图标字体、Inter、Noto Sans SC 与测试样本。二进制引擎和字体不存入 Git，源码 ZIP 下载后也需要执行此步骤。上游文件变化导致哈希不符时，应停止使用该资源并核对来源，不要直接重写锁定哈希。
 
 运行时 Python 第三方依赖仅有 `PySide6==6.10.2` 和 `Pillow==12.1.0`。程序执行压缩包操作时统一调用项目资源目录下的 `vendor/7zip/7z.exe`。
 

@@ -1,4 +1,4 @@
-"""主窗口：多标签工作区、菜单、工具栏、状态栏与整体布局。
+"""主窗口：多标签工作区、标题菜单、工具栏与会话状态。
 
 一个标签页 = 一个 :class:`~zipmerge.core.MergeSession` + 源包 / 目标 / 预览三个面板 +
 底部导出栏（见 PLAN 6.6、7.5）。本模块负责：
@@ -13,17 +13,22 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QIODevice, QSaveFile, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtGui import QAction, QActionGroup, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QFileDialog,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenuBar,
     QMessageBox,
     QSplitter,
     QSizePolicy,
+    QStatusBar,
+    QTabBar,
     QTabWidget,
     QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -33,10 +38,8 @@ from ..core import MergeSession
 from ..util.delivery_log import delivery_log, error_codes
 from ..util.settings import (
     DEFAULT_CLEAN_ON_CLOSE,
-    DEFAULT_FONT_SCALE,
     KEY_ACCENT,
     KEY_DENSITY,
-    KEY_FONT_SCALE,
     KEY_LAYOUT,
     KEY_LAYOUT_SIZES,
     KEY_PREVIEW_PANEL_VISIBLE,
@@ -51,15 +54,19 @@ from ..util.paths import asset_path
 from ..util.tempdir import default_root
 from .design import (
     DARK,
-    DENSITIES,
+    COMFORTABLE,
     DWMSBT_MAINWINDOW,
     THEME_MODES,
     ThemeService,
     apply_window_effects,
     icon as design_icon,
     register_fonts,
+    ui_font,
 )
 from .export_bar import ExportBar
+from .design.caption import CaptionRow, WindowsCaption
+from .design.icons import caption_icon, settings_icon
+from .design.menus import CaptionMenuBar
 from .export_runner import run_export_dialog
 from .drag_export import is_internal_drag
 from .preview_panel import PreviewPanel
@@ -67,7 +74,7 @@ from .preview_volume import PreviewVolume
 from .source_panel import SourcePanel
 from .target_panel import TargetPanel
 from .update_checker import UpdateChecker
-from .help_dialogs import AboutDialog, HelpDialog, HistoryDialog
+from .shortcuts import WorkspaceBindings
 
 #: 工作区布局：三栏并排 / 两栏 + 底部预览（PLAN 6.6）
 LAYOUT_COLUMNS = "columns"
@@ -86,7 +93,7 @@ DEFAULT_SIZES: dict[str, list[int]] = {
 MODE_LABELS = {"system": "跟随系统", "light": "浅色", "dark": "深色"}
 
 # 工作区卡片统一使用 spacing token 的 8 px 档位；外沿、卡片间与分割条保持同宽。
-WORKSPACE_GAP = 8
+WORKSPACE_GAP = COMFORTABLE.space_sm
 
 
 def _parse_sizes(raw: object) -> dict[str, list[int]]:
@@ -127,6 +134,8 @@ class WorkspaceTab(QWidget):
         if self._layout_mode not in LAYOUTS:
             self._layout_mode = LAYOUT_COLUMNS
 
+        self.setProperty("role", "workspace")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(
             WORKSPACE_GAP, WORKSPACE_GAP, WORKSPACE_GAP, WORKSPACE_GAP
@@ -171,8 +180,14 @@ class WorkspaceTab(QWidget):
         if widget is None:
             return
         widget.setVisible(visible)
-        if visible and self._splitter is not None:
-            self._splitter.setSizes(self._sizes.get(self._layout_mode) or DEFAULT_SIZES[self._layout_mode])
+        if self._splitter is not None:
+            if visible:
+                self._splitter.setSizes(self._sizes.get(self._layout_mode) or DEFAULT_SIZES[self._layout_mode])
+            self._splitter.refresh()
+        # A not-yet-shown tab can cache the bottom preview's height after it is
+        # hidden. Recalculate before the window restores a saved client size.
+        self._layout.invalidate()
+        self.updateGeometry()
 
     def refresh_views(self, *, invalidate_temporary: bool = False) -> None:
         self.target_panel.refresh()
@@ -214,7 +229,7 @@ class WorkspaceTab(QWidget):
 
         outer.setChildrenCollapsible(False)
         self._splitter = outer
-        # 三栏吃掉全部多余高度纵向扩展；导出栏固定高贴底（PLAN 7.7 界面 2）
+        # The workspace takes the extra height above the wrapping export controls.
         self._layout.insertWidget(0, outer, 1)
         saved = self._sizes.get(self._layout_mode) or DEFAULT_SIZES[self._layout_mode]
         if len(saved) == outer.count():
@@ -285,6 +300,15 @@ class WorkspaceTab(QWidget):
         self.export_bar.set_temporary_archive(result.output_path)
 
 
+class _SessionStatusBar(QStatusBar):
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
+        hint = super().sizeHint()
+        if isinstance(self.parentWidget(), QTabWidget):
+            # The corner uses the preferred width. The toolbar needs a shrinkable minimum.
+            hint.setWidth(self.maximumWidth())
+        return hint
+
+
 class MainWindow(QMainWindow):
     """应用主窗口。"""
 
@@ -295,12 +319,11 @@ class MainWindow(QMainWindow):
         icon = QIcon(str(asset_path("icons", "ZipMerge.ico")))
         if not icon.isNull():
             self.setWindowIcon(icon)
-        self.resize(1180, 720)
 
         self.settings = settings or Settings()
         self._preview_volume = PreviewVolume(self.settings, self)
         self.theme = theme or ThemeService(self)
-        self._restore_appearance()
+        self.theme.restore(self.settings)
         self._temp_root = self.settings.value(KEY_TEMP_ROOT, "") or default_root()
         self._panel_visible = {
             "source": self.settings.value(KEY_SOURCE_PANEL_VISIBLE, True, type=bool),
@@ -308,7 +331,11 @@ class MainWindow(QMainWindow):
         }
 
         self._tabs = QTabWidget(self)
+        self._tabs.setObjectName("sessions")
+        self._tabs.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         # 不用 documentMode：它会让标签栏与工具栏贴在同一行高度里，标签被动作栏压住（PLAN 7.7 界面 3）
+        self._tabs.tabBar().setObjectName("sessionTabs")
+        self._tabs.setTabBarAutoHide(True)
         self._tabs.setTabsClosable(True)
         self._tabs.setMovable(True)
         self.setCentralWidget(self._tabs)
@@ -316,11 +343,20 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
 
         self._status_label = QLabel("")
-        self._status_label.setProperty("variant", "secondary")
-        self.statusBar().addPermanentWidget(self._status_label)
+        self._status_label.setProperty("variant", "caption")
+        self._session_status = _SessionStatusBar()
+        self._session_status.setObjectName("sessionStatus")
+        self._session_status.setSizeGripEnabled(False)
+        self._session_status.setContentsMargins(0, 0, COMFORTABLE.space_md, 0)
+        self._session_status.addWidget(self._status_label)
+        self._session_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._session_status.messageChanged.connect(self._size_session_status)
 
         self._build_actions()
+        self.shortcuts = WorkspaceBindings(self)
+        self._menu_bar = CaptionMenuBar(self.theme, self)
         self._build_menus()
+        self._build_caption()
         self._build_toolbar()
 
         self._tabs.tabCloseRequested.connect(self._close_tab)
@@ -336,20 +372,10 @@ class MainWindow(QMainWindow):
         self._apply_theme()
         self.new_tab()
         # 中央工作区创建后再恢复；过早恢复会被首个标签的 sizeHint 覆盖。
+        if self._caption is not None:
+            self.winId()  # Establish the extended native frame before sizing the client.
+        self.resize(1180, 720)
         self._restore_window_geometry()
-
-    def _restore_appearance(self) -> None:
-        """启动时恢复上次的主题模式 / 强调色 / 密度。"""
-        mode = str(self.settings.value(KEY_THEME_MODE, "") or "")
-        if mode in THEME_MODES:
-            self.theme.set_mode(mode)
-        accent = str(self.settings.value(KEY_ACCENT, "") or "")
-        if accent:
-            self.theme.set_accent(accent)
-        density = str(self.settings.value(KEY_DENSITY, "") or "")
-        if density in DENSITIES:
-            self.theme.set_density(density)
-        self.theme.set_font_scale(self.settings.value(KEY_FONT_SCALE, DEFAULT_FONT_SCALE, int))
 
     def _on_accent_changed(self, _accent: str) -> None:
         """只把「用户显式选择的强调色」写进设置；跟随系统时留空串。"""
@@ -400,6 +426,7 @@ class MainWindow(QMainWindow):
         name = tr("会话 {0}", self._tabs.count() + 1)
         session = MergeSession(name=name, temp_root=self._temp_root)
         tab = WorkspaceTab(session, self.settings, self, volume=self._preview_volume)
+        self.shortcuts.apply_tab(tab)
         # 标签页在 __init__ 里晚于首次 _apply_theme() 创建，必须显式下发当前调色板，
         # 否则面板会保留构造函数里的默认调色板（默认强调色）而不是系统强调色。
         tab.set_palette(self.theme.palette())
@@ -407,7 +434,10 @@ class MainWindow(QMainWindow):
         tab.source_panel.selection_changed.connect(self._sync_actions)
         tab.target_panel.cleanup_result.connect(lambda message: self.statusBar().showMessage(message, 5000))
         tab.changed.connect(self._on_tab_changed)
-        self._tabs.addTab(tab, name)
+        index = self._tabs.addTab(tab, name)
+        close = self._tabs.tabBar().tabButton(index, QTabBar.ButtonPosition.RightSide)
+        if close is not None:
+            close.setMinimumWidth(COMFORTABLE.session_close_width)
         self._tabs.setCurrentWidget(tab)
         self._apply_panel_visibility(tab)
         self._sync_actions()
@@ -448,55 +478,41 @@ class MainWindow(QMainWindow):
     # ---- 动作 -------------------------------------------------------
     def _build_actions(self) -> None:
         self.act_add = QAction(tr("添加压缩包…"), self)
-        self.act_add.setShortcut(QKeySequence(QKeySequence.StandardKey.Open))
         self.act_add.triggered.connect(self._action_add)
 
         self.act_extract = QAction(tr("解压所选到…"), self)
-        self.act_extract.setShortcut(QKeySequence("Ctrl+Shift+E"))
         self.act_extract.triggered.connect(self._action_extract)
 
         self.act_export = QAction(tr("导出…"), self)
-        self.act_export.setShortcut(QKeySequence("Ctrl+E"))
         self.act_export.triggered.connect(self._action_export)
 
         self.act_new_tab = QAction(tr("新建标签页"), self)
-        self.act_new_tab.setShortcut(QKeySequence(QKeySequence.StandardKey.AddTab))
         self.act_new_tab.triggered.connect(lambda: self.new_tab())
 
         self.act_close_tab = QAction(tr("关闭标签页"), self)
-        self.act_close_tab.setShortcut(QKeySequence(QKeySequence.StandardKey.Close))
         self.act_close_tab.triggered.connect(self._action_close_tab)
 
         self.act_quit = QAction(tr("退出"), self)
-        self.act_quit.setShortcut(QKeySequence("Ctrl+Q"))
         self.act_quit.triggered.connect(self.close)
 
         self.act_settings = QAction(tr("设置…"), self)
-        self.act_settings.setShortcut(QKeySequence("Ctrl+,"))
-        self.act_settings.triggered.connect(self._open_settings)
+        self.act_settings.triggered.connect(lambda: self._open_settings())
 
         self.act_undo = QAction(tr("撤销"), self)
-        self.act_undo.setShortcut(QKeySequence(QKeySequence.StandardKey.Undo))
         self.act_undo.triggered.connect(self._action_undo)
 
         self.act_redo = QAction(tr("重做"), self)
-        self.act_redo.setShortcuts(
-            [QKeySequence(QKeySequence.StandardKey.Redo), QKeySequence("Ctrl+Y")]
-        )
         self.act_redo.triggered.connect(self._action_redo)
 
         self.act_cut = QAction(tr("剪切"), self)
-        self.act_cut.setShortcut(QKeySequence(QKeySequence.StandardKey.Cut))
         self.act_cut.triggered.connect(lambda: self._with_tab(lambda t: t.target_panel.cut_selected()))
 
         self.act_copy = QAction(tr("复制"), self)
-        self.act_copy.setShortcut(QKeySequence(QKeySequence.StandardKey.Copy))
         self.act_copy.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
         self.act_copy.triggered.connect(lambda: self._with_tab(
             lambda t: t.source_panel.copy_selected() if t.source_panel.view.hasFocus() else t.target_panel.copy_selected()))
 
         self.act_paste = QAction(tr("粘贴"), self)
-        self.act_paste.setShortcut(QKeySequence(QKeySequence.StandardKey.Paste))
         self.act_paste.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
         self.act_paste.triggered.connect(lambda: self._with_tab(lambda t: t.target_panel.paste()))
 
@@ -508,7 +524,6 @@ class MainWindow(QMainWindow):
         self.act_rename.triggered.connect(lambda: self._with_tab(lambda t: t.target_panel.rename_current()))
 
         self.act_new_folder = QAction(tr("新建文件夹"), self)
-        self.act_new_folder.setShortcut(QKeySequence("Ctrl+Shift+N"))
         self.act_new_folder.triggered.connect(lambda: self._with_tab(lambda t: t.target_panel.new_folder()))
 
         self.act_flatten = QAction(tr("摊平到当前目录"), self)
@@ -564,8 +579,28 @@ class MainWindow(QMainWindow):
             self._mode_group.addAction(action)
             self._mode_actions[mode] = action
 
+    def menuBar(self) -> QMenuBar:  # noqa: N802 - public QMainWindow API
+        return self._menu_bar
+
+    def _add_caption_menu(self, title: str):
+        # CJK translations carry an explicit Latin access key in parentheses.
+        # Keep it as a shortcut without printing the suffix in the caption.
+        text, suffix, key = title.rpartition("(&")
+        if not suffix or len(key) != 2 or key[-1] != ")":
+            return self._menu_bar.add_popup(title)
+        menu = self._menu_bar.add_popup(text.rstrip())
+        shortcut = QShortcut(QKeySequence.mnemonic(title), self)
+
+        def open_menu():
+            action = menu.menuAction()
+            self._menu_bar.setActiveAction(action)
+            menu.setActiveAction(next((item for item in menu.actions() if item.isEnabled() and not item.isSeparator()), None))
+
+        shortcut.activated.connect(open_menu)
+        return menu
+
     def _build_menus(self) -> None:
-        file_menu = self.menuBar().addMenu(tr("文件(&F)"))
+        file_menu = self._add_caption_menu(tr("文件(&F)"))
         file_menu.addAction(self.act_add)
         file_menu.addAction(self.act_extract)
         file_menu.addAction(self.act_export)
@@ -577,7 +612,7 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         file_menu.addAction(self.act_quit)
 
-        edit_menu = self.menuBar().addMenu(tr("编辑(&E)"))
+        edit_menu = self._add_caption_menu(tr("编辑(&E)"))
         edit_menu.addAction(self.act_undo)
         edit_menu.addAction(self.act_redo)
         edit_menu.addSeparator()
@@ -593,24 +628,26 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self.act_flatten_depth)
         edit_menu.addAction(self.act_locate)
 
-        view_menu = self.menuBar().addMenu(tr("视图(&V)"))
+        view_menu = self._add_caption_menu(tr("视图(&V)"))
         for mode in LAYOUTS:
             view_menu.addAction(self._layout_actions[mode])
         view_menu.addSeparator()
         view_menu.addAction(self.act_show_source)
         view_menu.addAction(self.act_show_preview)
         view_menu.addSeparator()
-        theme_menu = view_menu.addMenu(tr("主题"))
+        theme_menu = self._menu_bar.add_popup(tr("主题"), view_menu)
         for mode in THEME_MODES:
             theme_menu.addAction(self._mode_actions[mode])
 
-        help_menu = self.menuBar().addMenu(tr("帮助(&H)"))
+        help_menu = self._add_caption_menu(tr("帮助(&H)"))
         self.updates = UpdateChecker(self)
-        help_menu.addAction(tr("使用帮助"), lambda: HelpDialog(self).exec())
+        help_menu.addAction(tr("使用说明"), lambda: self._open_settings("guide"))
+        help_menu.addAction(tr("快捷键"), lambda: self._open_settings("shortcuts"))
+        help_menu.addAction(tr("问题反馈"), lambda: self._open_settings("feedback"))
         help_menu.addAction(tr("导出临时包诊断日志…"), self._export_delivery_log)
         help_menu.addSeparator()
         self.updates.add_menu(help_menu)
-        help_menu.addAction(tr("更新记录"), lambda: HistoryDialog(self).exec())
+        help_menu.addAction(tr("更新记录"), lambda: self._open_settings("updates"))
         help_menu.addSeparator()
         about = QAction(tr("关于 ZipMerge"), self)
         about.triggered.connect(self._show_about)
@@ -621,19 +658,88 @@ class MainWindow(QMainWindow):
         toolbar.setObjectName("mainToolBar")
         toolbar.setMovable(False)
         toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        leading_inset, trailing_inset = QWidget(toolbar), QWidget(toolbar)
+        for inset in (leading_inset, trailing_inset):
+            inset.setFixedWidth(COMFORTABLE.toolbar_inset - COMFORTABLE.space_sm)
+        toolbar.addWidget(leading_inset)
         toolbar.addAction(self.act_add)
         toolbar.addAction(self.act_extract)
         toolbar.addAction(self.act_export)
-        toolbar.addSeparator()
-        toolbar.addAction(self.act_undo)
-        toolbar.addAction(self.act_redo)
         # 布局切换放在动作栏最右侧：弹性空白把它顶到尾部（PLAN 6.6）
         spacer = QWidget(toolbar)
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self._toolbar_status_layout = QHBoxLayout(spacer)
+        self._toolbar_status_layout.setContentsMargins(0, 0, 0, 0)
+        self._toolbar_status_layout.setSpacing(0)
+        self._toolbar_status_layout.addStretch()
+        self._toolbar_status_layout.addWidget(self._session_status, 1, Qt.AlignmentFlag.AlignVCenter)
         toolbar.addWidget(spacer)
         toolbar.addAction(self.act_toggle_layout)
+        toolbar.addWidget(trailing_inset)
         self.addToolBar(toolbar)
         self._toolbar = toolbar
+
+    def _build_caption(self) -> None:
+        m = COMFORTABLE
+        row = CaptionRow(self)
+        row.setMinimumHeight(m.caption_height)
+        self._caption_controls = QHBoxLayout(row)
+        self._caption_controls.setContentsMargins(0, 0, 0, 0)
+        self._caption_controls.setSpacing(0)
+        bar = self._menu_bar
+        bar.setFont(ui_font(self.theme.metrics().font_body, QFont.Weight.Medium))
+        bar.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self._caption_controls.addWidget(bar, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._history_buttons = []
+        for action in (self.act_undo, self.act_redo):
+            button = QToolButton(row)
+            button.setProperty("role", "captionHistory")
+            button.setDefaultAction(action)
+            button.setAccessibleName(action.text())
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            button.setFixedSize(m.history_button_width, m.history_button_height)
+            button.setIconSize(QSize(m.icon_md, m.icon_md))
+            self._caption_controls.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
+            self._history_buttons.append(button)
+        self._caption_controls.addStretch()
+
+        self.settings_button = QToolButton()
+        self.settings_button.setObjectName("titleSettings")
+        self.settings_button.setDefaultAction(self.act_settings)
+        self.settings_button.setToolTip(tr("设置"))
+        self.settings_button.setAccessibleName(tr("设置"))
+        self.settings_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.settings_button.setIconSize(QSize(m.icon_sm, m.icon_sm))
+        self.settings_button.setFixedSize(m.caption_button_width, m.caption_button_height)
+        self._caption_controls.addWidget(self.settings_button, 0, Qt.AlignmentFlag.AlignTop)
+        self.setMenuWidget(row)
+        self._caption = WindowsCaption.attach(self, row, (bar, *self._history_buttons, self.settings_button))
+        if self._caption is not None:
+            self._caption_controls.setContentsMargins(0, 0, 3 * m.caption_button_width, 0)
+
+    def statusBar(self) -> QStatusBar:  # noqa: N802 - Qt API
+        """Expose the same status API with or without a tab strip."""
+        return self._session_status
+
+    def _size_session_status(self, *_args) -> None:
+        text = self._session_status.currentMessage() or self._status_label.text()
+        self._session_status.setToolTip(text)
+        width = self._session_status.fontMetrics().horizontalAdvance(text) + COMFORTABLE.space_xl
+        width = min(width, self.width() // 2)
+        self._session_status.setMaximumWidth(width)
+
+    def _place_session_status(self) -> None:
+        # Qt collapses corner widgets along with an auto-hidden tab bar.
+        multi = self._tabs.count() > 1
+        if multi == (self._tabs.cornerWidget() is self._session_status):
+            return
+        if multi:
+            self._tabs.setCornerWidget(self._session_status)
+        else:
+            self._tabs.setCornerWidget(None)
+            self._toolbar_status_layout.addWidget(self._session_status, 1, Qt.AlignmentFlag.AlignVCenter)
+        self._session_status.show()
 
     # ---- 动作实现 ---------------------------------------------------
     def _with_tab(self, callback) -> None:
@@ -738,12 +844,14 @@ class MainWindow(QMainWindow):
             self._status_label.setText("")
 
     def _update_status(self, tab: WorkspaceTab) -> None:
+        self._place_session_status()
         session = tab.session
         files = session.root.total_file_count()
         dirs = sum(1 for node in session.root.walk(include_self=False) if node.is_dir)
         self._status_label.setText(
             tr("{0} 个源包 · {1} 个文件夹 · {2} 个文件", len(session.sources), dirs, files)
         )
+        self._size_session_status()
 
     # ---- 主题与窗口 -------------------------------------------------
     def _restore_window_geometry(self) -> None:
@@ -768,7 +876,9 @@ class MainWindow(QMainWindow):
         self.settings.sync()
 
     def _apply_theme(self, *_args) -> None:
-        self.setStyleSheet(self.theme.stylesheet())
+        stylesheet = self.theme.stylesheet() if self.theme.application is None else ""
+        if self.styleSheet() != stylesheet:
+            self.setStyleSheet(stylesheet)
         palette = self.theme.palette()
         for index in range(self._tabs.count()):
             tab = self._tabs.widget(index)
@@ -778,8 +888,6 @@ class MainWindow(QMainWindow):
             (self.act_add, "folder_open"),
             (self.act_extract, "arrow_download"),
             (self.act_export, "export"),
-            (self.act_undo, "undo"),
-            (self.act_redo, "redo"),
             (self.act_new_tab, "add"),
             (self.act_close_tab, "dismiss"),
             (self.act_delete, "delete"),
@@ -789,10 +897,20 @@ class MainWindow(QMainWindow):
             (self.act_copy, "copy"),
             (self.act_paste, "clipboard_paste"),
             (self.act_locate, "search"),
-            (self.act_settings, "settings"),
             (self.act_toggle_layout, "layout_dynamic"),
         ):
-            action.setIcon(design_icon(name, 16, palette.text_secondary))
+            action.setIcon(design_icon(name, self.theme.metrics().icon_md, palette.text_secondary))
+        for action, name in ((self.act_undo, "undo"), (self.act_redo, "redo")):
+            action.setIcon(caption_icon(name, palette))
+        self.act_settings.setIcon(settings_icon(palette.text_secondary))
+        icon_size = self.theme.metrics().icon_md
+        self._toolbar.setIconSize(QSize(icon_size, icon_size))
+        self._toolbar.setMinimumHeight(COMFORTABLE.toolbar_height)
+        self._toolbar.layout().setContentsMargins(0, 0, 0, 0)
+        self._toolbar.layout().setSpacing(COMFORTABLE.space_sm)
+        for action in (self.act_add, self.act_extract, self.act_export, self.act_toggle_layout):
+            button = self._toolbar.widgetForAction(action)
+            button.setFixedHeight(max(COMFORTABLE.caption_height, button.fontMetrics().height() + COMFORTABLE.space_sm))
         mode = self.theme.mode_preference
         if mode in self._mode_actions:
             self._mode_actions[mode].setChecked(True)
@@ -806,33 +924,42 @@ class MainWindow(QMainWindow):
             backdrop=DWMSBT_MAINWINDOW,
             rounded=True,
         )
+        if self._caption is not None:
+            self._caption.apply(self.theme.palette().chrome)
+
+    def diagnostic_archives(self):
+        for index in range(self._tabs.count()):
+            tab = self._tabs.widget(index)
+            if isinstance(tab, WorkspaceTab) and tab.session.temporary_archive is not None:
+                yield tab.session.temporary_archive
 
     def _export_delivery_log(self) -> None:
+        from .settings_info import write_diagnostics
         destination, _ = QFileDialog.getSaveFileName(
             self, tr("导出临时包诊断日志"), "ZipMerge-delivery-log.json", "JSON (*.json)")
         if not destination:
             return
-        for index in range(self._tabs.count()):
-            tab = self._tabs.widget(index)
-            if isinstance(tab, WorkspaceTab) and tab.session.temporary_archive is not None:
-                delivery_log.observe("report.snapshot", tab.session.temporary_archive)
-        data = delivery_log.report().encode("utf-8")
-        out = QSaveFile(destination)
-        if not out.open(QIODevice.OpenModeFlag.WriteOnly) or out.write(data) != len(data) or not out.commit():
-            QMessageBox.warning(self, tr("导出临时包诊断日志"), tr("无法保存诊断日志：{0}", out.errorString()))
+        try:
+            write_diagnostics(destination, self.diagnostic_archives())
+        except OSError as exc:
+            QMessageBox.warning(self, tr("导出临时包诊断日志"), tr("无法保存诊断日志：{0}", exc))
             return
         self.statusBar().showMessage(tr("临时包诊断日志已保存"), 5000)
 
     def _show_about(self) -> None:
-        AboutDialog(self).exec()
+        self._open_settings("about")
 
-    def _open_settings(self) -> None:
+    def _open_settings(self, page=None) -> None:
         from .settings_dialog import SettingsDialog
 
-        dialog = SettingsDialog(self.settings, self.theme, temp_root=self._temp_root, parent=self)
-        if dialog.exec() != SettingsDialog.DialogCode.Accepted:
-            return
-        dialog.apply()
+        dialog = SettingsDialog(self.settings, self.theme, temp_root=self._temp_root, parent=self, page=page)
+        try:
+            if dialog.exec() != SettingsDialog.DialogCode.Accepted:
+                return
+            dialog.apply()
+        finally:
+            dialog.deleteLater()
+        self.shortcuts.reload()
         self._temp_root = Path(str(self.settings.value(KEY_TEMP_ROOT, "") or "") or default_root())
         layout = str(self.settings.value(KEY_LAYOUT, LAYOUT_COLUMNS) or LAYOUT_COLUMNS)
         for index in range(self._tabs.count()):
@@ -849,6 +976,31 @@ class MainWindow(QMainWindow):
         self._sync_actions()
 
     # ---- Qt 事件 ----------------------------------------------------
+    def nativeEvent(self, event_type, message):  # noqa: N802
+        caption = getattr(self, "_caption", None)
+        if caption is not None:
+            result = caption.handle(message)
+            if result is not None:
+                return result
+        return super().nativeEvent(event_type, message)
+
+    def event(self, event):
+        if event.type() == QEvent.Type.StatusTip and hasattr(self, "_session_status"):
+            self._session_status.showMessage(event.tip())
+            return True
+        result = super().event(event)
+        if (event.type() == QEvent.Type.DevicePixelRatioChange and self.isVisible()
+                and getattr(self, "_caption", None) is not None):
+            self._apply_window_effects()
+        return result
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        if hasattr(self, "_session_status"):
+            self._size_session_status()
+        if self.isVisible() and getattr(self, "_caption", None) is not None:
+            self._caption.sync_button_bounds()
+
     def showEvent(self, event) -> None:  # noqa: N802 - Qt 命名
         super().showEvent(event)
         self._apply_window_effects()

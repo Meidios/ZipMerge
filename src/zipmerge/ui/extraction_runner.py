@@ -19,16 +19,16 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
-    QProgressBar,
     QPushButton,
     QRadioButton,
     QSizePolicy,
-    QStyleFactory,
     QVBoxLayout,
     QWidget,
 )
 
 from zipmerge.i18n import tr
+from .design.widgets import TaskProgress
+from .design.fonts import tabular_font
 from ..core import ExtractionConflicts, ExtractionJob, ExtractionPlan, OverwriteMode, inspect_extraction_conflicts
 from ..core.extraction import build_extract_here_plan, build_shell_extraction_plan
 from ..core.imports import archive_display_name
@@ -150,7 +150,8 @@ class ExtractionProgressDialog(QDialog):
         self._archive = archive
         self._label = QLabel(tr("正在准备解压…"))
         self._label.setWordWrap(True)
-        self._bar = QProgressBar()
+        self._progress = TaskProgress()
+        self._bar = self._progress.bar
         self._bar.setRange(0, 100)
         self._cancel_button = QPushButton(tr("取消"))
         self._cancel_button.clicked.connect(self.request_cancel)
@@ -166,7 +167,7 @@ class ExtractionProgressDialog(QDialog):
         layout.addWidget(self._label)
         if archive is not None:
             layout.addWidget(self._item)
-        layout.addWidget(self._bar)
+        layout.addWidget(self._progress)
         layout.addLayout(bottom)
         if archive is not None:
             self.resize(580, layout.sizeHint().height())
@@ -180,12 +181,6 @@ class ExtractionProgressDialog(QDialog):
         title.setFont(font)
         title.setToolTip(str(archive))
         layout.addWidget(title)
-
-        # The Windows 11 style renders a thin line. Use the full-height Qt
-        # progress control for this dialog's primary status indicator.
-        progress_style = QStyleFactory.create("Fusion")
-        progress_style.setParent(self._bar)
-        self._bar.setStyle(progress_style)
 
         left = (("elapsed", tr("已用时间")), ("remaining", tr("预计剩余时间")),
                 ("files", tr("文件数")), ("items", tr("已处理条目")))
@@ -202,6 +197,7 @@ class ExtractionProgressDialog(QDialog):
         for column, fields in ((0, left), (3, right)):
             for row, (key, label) in enumerate(fields):
                 value = QLabel("—")
+                value.setFont(tabular_font(value.font()))
                 value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self._values[key] = value
                 stats.addWidget(QLabel(label), row, column)
@@ -228,7 +224,7 @@ class ExtractionProgressDialog(QDialog):
     def show_phase(self, text: str) -> None:
         if not self._cancelling:
             self._label.setText(text)
-            self._bar.setRange(0, 0)
+            self._progress.set_busy(True)
 
     def set_job(self, job: ExtractionJob) -> None:
         self._job = job
@@ -247,7 +243,7 @@ class ExtractionProgressDialog(QDialog):
         if self._cancelling:
             return
         if self._bar.maximum() == 0:
-            self._bar.setRange(0, 100)
+            self._progress.set_busy(False)
             self._label.setText(tr("正在解压"))
         self._percent = max(self._percent, percent)
         self._bar.setValue(self._percent)
@@ -447,7 +443,7 @@ def _run_shell_jobs(archives: list[Path], destination: Path | None, separate: bo
         if detailed:
             dialog.set_job(plan.jobs[0])
         else:
-            dialog._bar.setRange(0, 100)
+            dialog._progress.set_busy(False)
         return _execute_extraction(None, plan, conflicts, dialog)
     except Exception as exc:
         detail = exc.output if isinstance(exc, ArchiveError) else ""

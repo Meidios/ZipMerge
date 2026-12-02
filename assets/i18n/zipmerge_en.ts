@@ -1885,6 +1885,10 @@ Size: {0}</translation>
       <translation>Set default archive app</translation>
     </message>
     <message>
+      <source>保存</source>
+      <translation>Save</translation>
+    </message>
+    <message>
       <source>设置</source>
       <translation>Settings</translation>
     </message>
@@ -2515,6 +2519,290 @@ Size: {0}</translation>
     <message>
       <source>右键解压菜单已关闭</source>
       <translation>Extraction context menu disabled</translation>
+    </message>
+    <message>
+      <source>{0} · {1}</source>
+      <translation>{0} · {1}</translation>
+    </message>
+    <message>
+      <source>下载已取消。</source>
+      <translation>Download cancelled.</translation>
+    </message>
+    <message>
+      <source>会话与导出</source>
+      <translation>Sessions and export</translation>
+    </message>
+    <message>
+      <source>使用说明</source>
+      <translation>User guide</translation>
+    </message>
+    <message>
+      <source>保存诊断日志</source>
+      <translation>Save diagnostic log</translation>
+    </message>
+    <message>
+      <source>关于</source>
+      <translation>About</translation>
+    </message>
+    <message>
+      <source>前往 GitHub Issues</source>
+      <translation>Open GitHub Issues</translation>
+    </message>
+    <message>
+      <source>压缩包内不超过此大小的视频可自动提取，开始播放时才解码。</source>
+      <translation>Archived videos up to this size are extracted automatically. Decoding begins when playback starts.</translation>
+    </message>
+    <message>
+      <source>命名与导出</source>
+      <translation>Name and export</translation>
+    </message>
+    <message>
+      <source>在 ZipMerge 的问题区报告故障或提出建议。描述操作步骤、预期结果和实际结果，方便复现。</source>
+      <translation>Report a bug or suggest an improvement in the ZipMerge issue tracker. Include the steps you took, what you expected and what happened.</translation>
+    </message>
+    <message>
+      <source>在录入框中按下组合键，或按住修饰键并点击鼠标。可为同一操作保留多个键位。</source>
+      <translation>Focus the input and press a shortcut, or hold a modifier and click a mouse button. You can assign more than one binding to an action.</translation>
+    </message>
+    <message>
+      <source>在目标结构中选中文件即可预览。音频和视频使用播放按钮或当前播放快捷键，视频全屏时按 Esc 返回。</source>
+      <translation>Select a file in the target tree to preview it. Use the play button or your playback shortcut for audio and video. Press Esc to leave full screen.</translation>
+    </message>
+    <message>
+      <source>已将 {0} 保存到日志目录。</source>
+      <translation>Saved {0} to the log folder.</translation>
+    </message>
+    <message>
+      <source>已验证安装包并打开安装向导。</source>
+      <translation>The installer was verified and setup has opened.</translation>
+    </message>
+    <message>
+      <source>当前绑定</source>
+      <translation>Assigned shortcuts</translation>
+    </message>
+    <message>
+      <source>录入快捷键</source>
+      <translation>Record shortcut</translation>
+    </message>
+    <message>
+      <source>快捷键</source>
+      <translation>Shortcuts</translation>
+    </message>
+    <message>
+      <source>恢复本组默认值</source>
+      <translation>Reset group</translation>
+    </message>
+    <message>
+      <source>恢复本页默认值</source>
+      <translation>Reset this page</translation>
+    </message>
+    <message>
+      <source>打开日志目录</source>
+      <translation>Open log folder</translation>
+    </message>
+    <message>
+      <source>把音效和语音素材放进同一会话，整理成 SFX 和 VO 两个目录，再导出一个 ZIP。</source>
+      <translation>Add sound effects and voice assets to one session, organize them into SFX and VO folders, then export a ZIP.</translation>
+    </message>
+    <message>
+      <source>按下新的快捷键</source>
+      <translation>Press a new shortcut</translation>
+    </message>
+    <message>
+      <source>按下要查找的快捷键</source>
+      <translation>Press the shortcut to find</translation>
+    </message>
+    <message>
+      <source>按键查找</source>
+      <translation>Find by key</translation>
+    </message>
+    <message>
+      <source>搜索快捷键</source>
+      <translation>Search shortcuts</translation>
+    </message>
+    <message>
+      <source>播放／暂停</source>
+      <translation>Play / pause</translation>
+    </message>
+    <message>
+      <source>整理文件</source>
+      <translation>Organize files</translation>
+    </message>
+    <message>
+      <source>整理目标结构</source>
+      <translation>Organize the target tree</translation>
+    </message>
+    <message>
+      <source>新建文件夹，移动、复制或重命名条目。第一次全选会选择当前目录的内容，再按一次会选择整棵树。所有整理操作都在会话中完成，源压缩包保持原样。</source>
+      <translation>Create folders and move, copy or rename entries. Use Select All once to select the current folder’s contents, then again to select the entire tree. These edits affect the session and preserve your source archives.</translation>
+    </message>
+    <message>
+      <source>无法打开 GitHub Issues，请检查默认浏览器。</source>
+      <translation>Could not open GitHub Issues. Check your default browser.</translation>
+    </message>
+    <message>
+      <source>无法打开 GitHub 发布页，请检查默认浏览器。</source>
+      <translation>Could not open GitHub Releases. Check your default browser.</translation>
+    </message>
+    <message>
+      <source>无法打开日志目录，请检查目录权限。</source>
+      <translation>Could not open the log folder. Check its permissions.</translation>
+    </message>
+    <message>
+      <source>无法打开项目主页，请检查默认浏览器。</source>
+      <translation>Could not open the project homepage. Check your default browser.</translation>
+    </message>
+    <message>
+      <source>更新</source>
+      <translation>Updates</translation>
+    </message>
+    <message>
+      <source>更新来源 · GitHub Releases</source>
+      <translation>Update source · GitHub Releases</translation>
+    </message>
+    <message>
+      <source>未设置</source>
+      <translation>Unassigned</translation>
+    </message>
+    <message>
+      <source>本机诊断日志</source>
+      <translation>Local diagnostic logs</translation>
+    </message>
+    <message>
+      <source>正在下载…</source>
+      <translation>Downloading…</translation>
+    </message>
+    <message>
+      <source>正在检查…</source>
+      <translation>Checking…</translation>
+    </message>
+    <message>
+      <source>此组合由系统或选择操作使用，请换一个键位。</source>
+      <translation>This binding is reserved for navigation or selection. Choose another shortcut.</translation>
+    </message>
+    <message>
+      <source>此键位已用于「{0}」。</source>
+      <translation>This shortcut is already assigned to “{0}”.</translation>
+    </message>
+    <message>
+      <source>没有匹配的操作</source>
+      <translation>No matching actions</translation>
+    </message>
+    <message>
+      <source>添加素材</source>
+      <translation>Add assets</translation>
+    </message>
+    <message>
+      <source>添加键位</source>
+      <translation>Add binding</translation>
+    </message>
+    <message>
+      <source>清除绑定</source>
+      <translation>Clear all bindings</translation>
+    </message>
+    <message>
+      <source>点击「添加压缩包」或把 ZIP、7z、RAR 拖进窗口。把源包中的条目拖到「目标结构」；散文件和文件夹也可以直接拖入。</source>
+      <translation>Click Add archives or drop ZIP, 7z or RAR files into the window. Drag archive entries into the target tree. You can also drop loose files and folders there.</translation>
+    </message>
+    <message>
+      <source>版本 {0} · Windows x64 · 作者 MEI</source>
+      <translation>Version {0} · Windows x64 · By MEI</translation>
+    </message>
+    <message>
+      <source>移除键位</source>
+      <translation>Remove binding</translation>
+    </message>
+    <message>
+      <source>编辑快捷键 · {0}</source>
+      <translation>Edit shortcut · {0}</translation>
+    </message>
+    <message>
+      <source>自动检查</source>
+      <translation>Automatic checks</translation>
+    </message>
+    <message>
+      <source>软件更新</source>
+      <translation>Software updates</translation>
+    </message>
+    <message>
+      <source>输入操作名称</source>
+      <translation>Search by action name</translation>
+    </message>
+    <message>
+      <source>选择目录内容／全部</source>
+      <translation>Select folder contents / select all</translation>
+    </message>
+    <message>
+      <source>选择输出目录和格式，填写命名字段，核对文件名后点击「导出」。也可以生成临时包，从文件卡片拖到资源管理器或支持文件拖入的应用。</source>
+      <translation>Choose the output folder and format, fill in the naming fields, then check the filename and click Export. You can also generate a temporary archive and drag its card to File Explorer or an app that accepts files.</translation>
+    </message>
+    <message>
+      <source>遇到临时包生成或拖出问题时，可保存本次运行的诊断记录，再自行选择是否附到反馈中。</source>
+      <translation>If creating or dragging out a temporary archive fails, save this session’s diagnostic log. You can attach it to your report if you choose.</translation>
+    </message>
+    <message>
+      <source>问题反馈</source>
+      <translation>Feedback</translation>
+    </message>
+    <message>
+      <source>预览与视图</source>
+      <translation>Preview and layout</translation>
+    </message>
+    <message>
+      <source>预览素材</source>
+      <translation>Preview assets</translation>
+    </message>
+    <message>
+      <source>默认键位已用于「{0}」。请先修改该绑定，或恢复本页默认值。</source>
+      <translation>A default shortcut is assigned to “{0}”. Change that binding first, or reset this page.</translation>
+    </message>
+    <message>
+      <source>鼠标中键</source>
+      <translation>Middle click</translation>
+    </message>
+    <message>
+      <source>鼠标前进键</source>
+      <translation>Mouse forward</translation>
+    </message>
+    <message>
+      <source>鼠标右键</source>
+      <translation>Right click</translation>
+    </message>
+    <message>
+      <source>鼠标后退键</source>
+      <translation>Mouse back</translation>
+    </message>
+    <message>
+      <source>鼠标左键</source>
+      <translation>Left click</translation>
+    </message>
+    <message>
+      <source>启动时检查</source>
+      <translation>Check at startup</translation>
+    </message>
+    <message>
+      <source>日志目录</source>
+      <translation>Log folder</translation>
+    </message>
+    <message>
+      <source>更新来源</source>
+      <translation>Update source</translation>
+    </message>
+    <message>
+      <source>在 ZipMerge 的问题区报告故障或提出建议。</source>
+      <translation>Report a bug or suggest an improvement in the ZipMerge issue tracker.</translation>
+    </message>
+    <message>
+      <source>查看 ZipMerge 的项目介绍、源代码和最新版本。</source>
+      <translation>View the project overview, source code and latest releases.</translation>
+    </message>
+    <message>
+      <source>压缩级别</source>
+      <translation>Compression level</translation>
+    </message>
+    <message>
+      <source>复制完整路径</source>
+      <translation>Copy full path</translation>
     </message>
   </context>
 </TS>

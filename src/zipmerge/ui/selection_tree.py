@@ -11,21 +11,37 @@ class DirectorySelectionTree(QTreeView):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._all_next = False
+        self._tree_keys = {}
+
+    def set_tree_bindings(self, bindings):
+        from .shortcuts import sequences
+        self._tree_keys = {key: sequences(bindings[key]) for key in ("select_all", "copy", "paste")}
+
+    def matches_binding(self, event, command, standard):
+        if command not in self._tree_keys:
+            return event.matches(standard)
+        return QKeySequence(event.keyCombination()) in self._tree_keys[command]
 
     def keyPressEvent(self, event):
-        if event.matches(QKeySequence.StandardKey.Copy):
+        if self.matches_binding(event, "copy", QKeySequence.StandardKey.Copy):
             self._all_next = False
             event.accept()
             if not event.isAutoRepeat():
                 self.copy_requested.emit()
             return
-        if not event.matches(QKeySequence.StandardKey.SelectAll):
-            if event.key() != Qt.Key.Key_Control:
+        if not self.matches_binding(event, "select_all", QKeySequence.StandardKey.SelectAll):
+            if event.key() not in (Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_Shift, Qt.Key.Key_Meta):
                 self._all_next = False
+            if event.matches(QKeySequence.StandardKey.SelectAll) or event.matches(QKeySequence.StandardKey.Copy):
+                event.accept()
+                return
             return super().keyPressEvent(event)
         event.accept()
         if event.isAutoRepeat():
             return
+        self.select_directory_or_all()
+
+    def select_directory_or_all(self):
         model = self.model()
         current = self.currentIndex().siblingAtColumn(0)
         whole = self._all_next

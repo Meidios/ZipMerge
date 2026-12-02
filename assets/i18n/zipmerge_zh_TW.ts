@@ -1885,6 +1885,10 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
       <translation>設為預設壓縮軟體</translation>
     </message>
     <message>
+      <source>保存</source>
+      <translation>儲存</translation>
+    </message>
+    <message>
       <source>设置</source>
       <translation>設定</translation>
     </message>
@@ -2515,6 +2519,290 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
     <message>
       <source>右键解压菜单已关闭</source>
       <translation>右鍵解壓縮選單已關閉</translation>
+    </message>
+    <message>
+      <source>{0} · {1}</source>
+      <translation>{0} · {1}</translation>
+    </message>
+    <message>
+      <source>下载已取消。</source>
+      <translation>下載已取消。</translation>
+    </message>
+    <message>
+      <source>会话与导出</source>
+      <translation>工作階段與匯出</translation>
+    </message>
+    <message>
+      <source>使用说明</source>
+      <translation>使用說明</translation>
+    </message>
+    <message>
+      <source>保存诊断日志</source>
+      <translation>儲存診斷記錄</translation>
+    </message>
+    <message>
+      <source>关于</source>
+      <translation>關於</translation>
+    </message>
+    <message>
+      <source>前往 GitHub Issues</source>
+      <translation>前往 GitHub Issues</translation>
+    </message>
+    <message>
+      <source>压缩包内不超过此大小的视频可自动提取，开始播放时才解码。</source>
+      <translation>壓縮檔內小於或等於此大小的影片會自動解壓，開始播放時才解碼。</translation>
+    </message>
+    <message>
+      <source>命名与导出</source>
+      <translation>命名與匯出</translation>
+    </message>
+    <message>
+      <source>在 ZipMerge 的问题区报告故障或提出建议。描述操作步骤、预期结果和实际结果，方便复现。</source>
+      <translation>在 ZipMerge 的問題區回報錯誤或提出建議。請說明操作步驟、預期結果與實際結果，方便重現。</translation>
+    </message>
+    <message>
+      <source>在录入框中按下组合键，或按住修饰键并点击鼠标。可为同一操作保留多个键位。</source>
+      <translation>在輸入框按下組合鍵，或按住修飾鍵並點擊滑鼠。同一操作可以設定多組按鍵。</translation>
+    </message>
+    <message>
+      <source>在目标结构中选中文件即可预览。音频和视频使用播放按钮或当前播放快捷键，视频全屏时按 Esc 返回。</source>
+      <translation>在目標結構中選取檔案即可預覽。音訊和影片可用播放按鈕或目前的播放快速鍵控制，影片全螢幕時按 Esc 返回。</translation>
+    </message>
+    <message>
+      <source>已将 {0} 保存到日志目录。</source>
+      <translation>已將 {0} 儲存至記錄資料夾。</translation>
+    </message>
+    <message>
+      <source>已验证安装包并打开安装向导。</source>
+      <translation>已驗證安裝程式並開啟安裝精靈。</translation>
+    </message>
+    <message>
+      <source>当前绑定</source>
+      <translation>目前的按鍵組合</translation>
+    </message>
+    <message>
+      <source>录入快捷键</source>
+      <translation>輸入快速鍵</translation>
+    </message>
+    <message>
+      <source>快捷键</source>
+      <translation>快速鍵</translation>
+    </message>
+    <message>
+      <source>恢复本组默认值</source>
+      <translation>還原此組預設值</translation>
+    </message>
+    <message>
+      <source>恢复本页默认值</source>
+      <translation>還原本頁預設值</translation>
+    </message>
+    <message>
+      <source>打开日志目录</source>
+      <translation>開啟記錄資料夾</translation>
+    </message>
+    <message>
+      <source>把音效和语音素材放进同一会话，整理成 SFX 和 VO 两个目录，再导出一个 ZIP。</source>
+      <translation>將音效與語音素材放入同一個工作階段，整理為 SFX 和 VO 兩個資料夾，再匯出一個 ZIP。</translation>
+    </message>
+    <message>
+      <source>按下新的快捷键</source>
+      <translation>按下新的快速鍵</translation>
+    </message>
+    <message>
+      <source>按下要查找的快捷键</source>
+      <translation>按下要尋找的快速鍵</translation>
+    </message>
+    <message>
+      <source>按键查找</source>
+      <translation>依按鍵尋找</translation>
+    </message>
+    <message>
+      <source>搜索快捷键</source>
+      <translation>搜尋快速鍵</translation>
+    </message>
+    <message>
+      <source>播放／暂停</source>
+      <translation>播放／暫停</translation>
+    </message>
+    <message>
+      <source>整理文件</source>
+      <translation>整理檔案</translation>
+    </message>
+    <message>
+      <source>整理目标结构</source>
+      <translation>整理目標結構</translation>
+    </message>
+    <message>
+      <source>新建文件夹，移动、复制或重命名条目。第一次全选会选择当前目录的内容，再按一次会选择整棵树。所有整理操作都在会话中完成，源压缩包保持原样。</source>
+      <translation>建立資料夾，移動、複製或重新命名項目。第一次全選會選取目前資料夾的內容，再按一次會選取整棵樹。所有編輯都在工作階段中完成，來源壓縮檔保持原樣。</translation>
+    </message>
+    <message>
+      <source>无法打开 GitHub Issues，请检查默认浏览器。</source>
+      <translation>無法開啟 GitHub Issues，請檢查預設瀏覽器。</translation>
+    </message>
+    <message>
+      <source>无法打开 GitHub 发布页，请检查默认浏览器。</source>
+      <translation>無法開啟 GitHub 發行頁面，請檢查預設瀏覽器。</translation>
+    </message>
+    <message>
+      <source>无法打开日志目录，请检查目录权限。</source>
+      <translation>無法開啟記錄資料夾，請檢查存取權限。</translation>
+    </message>
+    <message>
+      <source>无法打开项目主页，请检查默认浏览器。</source>
+      <translation>無法開啟專案首頁，請檢查預設瀏覽器。</translation>
+    </message>
+    <message>
+      <source>更新</source>
+      <translation>更新</translation>
+    </message>
+    <message>
+      <source>更新来源 · GitHub Releases</source>
+      <translation>更新來源 · GitHub Releases</translation>
+    </message>
+    <message>
+      <source>未设置</source>
+      <translation>未設定</translation>
+    </message>
+    <message>
+      <source>本机诊断日志</source>
+      <translation>本機診斷記錄</translation>
+    </message>
+    <message>
+      <source>正在下载…</source>
+      <translation>正在下載…</translation>
+    </message>
+    <message>
+      <source>正在检查…</source>
+      <translation>正在檢查…</translation>
+    </message>
+    <message>
+      <source>此组合由系统或选择操作使用，请换一个键位。</source>
+      <translation>此組合用於系統導覽或選取操作，請改用其他按鍵。</translation>
+    </message>
+    <message>
+      <source>此键位已用于「{0}」。</source>
+      <translation>此按鍵組合已指派給「{0}」。</translation>
+    </message>
+    <message>
+      <source>没有匹配的操作</source>
+      <translation>沒有符合的操作</translation>
+    </message>
+    <message>
+      <source>添加素材</source>
+      <translation>加入素材</translation>
+    </message>
+    <message>
+      <source>添加键位</source>
+      <translation>新增按鍵組合</translation>
+    </message>
+    <message>
+      <source>清除绑定</source>
+      <translation>清除所有綁定</translation>
+    </message>
+    <message>
+      <source>点击「添加压缩包」或把 ZIP、7z、RAR 拖进窗口。把源包中的条目拖到「目标结构」；散文件和文件夹也可以直接拖入。</source>
+      <translation>點選「加入壓縮檔」或將 ZIP、7z、RAR 拖入視窗。把來源壓縮檔中的項目拖到「目標結構」，也可以直接拖入個別檔案或資料夾。</translation>
+    </message>
+    <message>
+      <source>版本 {0} · Windows x64 · 作者 MEI</source>
+      <translation>版本 {0} · Windows x64 · 作者 MEI</translation>
+    </message>
+    <message>
+      <source>移除键位</source>
+      <translation>移除按鍵組合</translation>
+    </message>
+    <message>
+      <source>编辑快捷键 · {0}</source>
+      <translation>編輯快速鍵 · {0}</translation>
+    </message>
+    <message>
+      <source>自动检查</source>
+      <translation>自動檢查</translation>
+    </message>
+    <message>
+      <source>软件更新</source>
+      <translation>軟體更新</translation>
+    </message>
+    <message>
+      <source>输入操作名称</source>
+      <translation>輸入操作名稱</translation>
+    </message>
+    <message>
+      <source>选择目录内容／全部</source>
+      <translation>選取資料夾內容／全部</translation>
+    </message>
+    <message>
+      <source>选择输出目录和格式，填写命名字段，核对文件名后点击「导出」。也可以生成临时包，从文件卡片拖到资源管理器或支持文件拖入的应用。</source>
+      <translation>選擇輸出資料夾與格式，填寫命名欄位，確認檔名後點選「匯出」。也可以產生暫存壓縮檔，從檔案卡片拖至檔案總管或支援拖入檔案的應用程式。</translation>
+    </message>
+    <message>
+      <source>遇到临时包生成或拖出问题时，可保存本次运行的诊断记录，再自行选择是否附到反馈中。</source>
+      <translation>若暫存壓縮檔無法產生或拖出，可以儲存本次執行的診斷記錄，再自行決定是否附在問題回報中。</translation>
+    </message>
+    <message>
+      <source>问题反馈</source>
+      <translation>問題回報</translation>
+    </message>
+    <message>
+      <source>预览与视图</source>
+      <translation>預覽與檢視</translation>
+    </message>
+    <message>
+      <source>预览素材</source>
+      <translation>預覽素材</translation>
+    </message>
+    <message>
+      <source>默认键位已用于「{0}」。请先修改该绑定，或恢复本页默认值。</source>
+      <translation>預設按鍵已指派給「{0}」。請先修改該綁定，或還原本頁預設值。</translation>
+    </message>
+    <message>
+      <source>鼠标中键</source>
+      <translation>滑鼠中鍵</translation>
+    </message>
+    <message>
+      <source>鼠标前进键</source>
+      <translation>滑鼠前進鍵</translation>
+    </message>
+    <message>
+      <source>鼠标右键</source>
+      <translation>滑鼠右鍵</translation>
+    </message>
+    <message>
+      <source>鼠标后退键</source>
+      <translation>滑鼠返回鍵</translation>
+    </message>
+    <message>
+      <source>鼠标左键</source>
+      <translation>滑鼠左鍵</translation>
+    </message>
+    <message>
+      <source>启动时检查</source>
+      <translation>啟動時檢查</translation>
+    </message>
+    <message>
+      <source>日志目录</source>
+      <translation>記錄資料夾</translation>
+    </message>
+    <message>
+      <source>更新来源</source>
+      <translation>更新來源</translation>
+    </message>
+    <message>
+      <source>在 ZipMerge 的问题区报告故障或提出建议。</source>
+      <translation>在 ZipMerge 的問題區回報故障或提出建議。</translation>
+    </message>
+    <message>
+      <source>查看 ZipMerge 的项目介绍、源代码和最新版本。</source>
+      <translation>查看 ZipMerge 的專案介紹、原始碼和最新版本。</translation>
+    </message>
+    <message>
+      <source>压缩级别</source>
+      <translation>壓縮等級</translation>
+    </message>
+    <message>
+      <source>复制完整路径</source>
+      <translation>複製完整路徑</translation>
     </message>
   </context>
 </TS>

@@ -1,4 +1,4 @@
-r"""设置对话框单元测试：五组设置的读取、校验与落盘（PLAN 7.8 / 8.5）。
+r"""设置对话框单元测试：设置页、快捷键、帮助入口及偏好保存（PLAN 7.8 / 8.5）。
 
 注册表用例全部落在临时 HKCU 子树（Software\ZipMergeTest-<uuid>），QSettings 使用
 独立的 ZipMergeTest 组织；不触碰真实 HKCU 与真实设置。
@@ -7,6 +7,7 @@ r"""设置对话框单元测试：五组设置的读取、校验与落盘（PLAN
 from __future__ import annotations
 
 import os
+import json
 import shutil
 import tempfile
 import unittest
@@ -16,7 +17,8 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QSize, Qt  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialogButtonBox, QMessageBox  # noqa: E402
 
@@ -37,6 +39,7 @@ from zipmerge.util.settings import (  # noqa: E402
     KEY_PREVIEW_TEXT_LIMIT,
     KEY_PREVIEW_VIDEO_AUTO_LIMIT,
     KEY_TEMP_CLEAN_ON_CLOSE,
+    KEY_SHORTCUTS, KEY_UPDATE_AUTO,
     Settings,
 )
 
@@ -74,6 +77,7 @@ class SettingsDialogTests(unittest.TestCase):
             self.settings, self.theme, integration=self.integration, temp_root=self.tmp
         )
         self.addCleanup(dialog.deleteLater)
+        self.addCleanup(dialog.close)
         return dialog
 
     @staticmethod
@@ -81,6 +85,25 @@ class SettingsDialogTests(unittest.TestCase):
         combo.setCurrentIndex(combo.findData(data))
 
     # ---- 结构 -------------------------------------------------------
+    def test_sidebar_matches_framenote_row_geometry(self) -> None:
+        dialog = self._dialog()
+        dialog.show()
+        QApplication.processEvents()
+        nav = dialog._navigation
+        viewport = nav.viewport()
+        self.assertEqual(nav.iconSize(), QSize(17, 17))
+        self.assertEqual(viewport.mapTo(nav, QPoint()), QPoint(6, 5))
+        rows = [nav.visualItemRect(nav.item(i)) for i in range(nav.count())]
+        self.assertEqual([(row.y(), row.height()) for row in rows], [(41 * i, 41) for i in range(nav.count())])
+
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=rows[0].center())
+        image = viewport.grab().toImage()
+        ratio = image.devicePixelRatio()
+        x = round((rows[0].right() - 14) * ratio)
+        selected = QColor(self.theme.palette().border_subtle)
+        tile = [y for y in range(rows[0].height()) if image.pixelColor(x, round(y * ratio)) == selected]
+        self.assertEqual(tile, list(range(2, 39)))
+
     def test_sidebar_selects_the_matching_settings_page(self) -> None:
         dialog = self._dialog()
         dialog.show()
@@ -99,6 +122,9 @@ class SettingsDialogTests(unittest.TestCase):
             ("系统集成", dialog._wrap_flat_check), ("临时目录", dialog._temp_edit),
             ("常规", dialog._language_combo), ("预览", dialog._text_spin),
             ("密码", dialog._remember_check),
+            ("快捷键", dialog.shortcut_page.search), ("使用说明", dialog.guide_page.hints[0][0]),
+            ("更新", dialog.updates_page.check), ("问题反馈", dialog.feedback_page.issues),
+            ("关于", dialog.about_page.home),
         ]
         self.assertEqual(nav.count(), len(sections))
         for row, (label, control) in enumerate(sections):
@@ -110,6 +136,72 @@ class SettingsDialogTests(unittest.TestCase):
                 self.assertTrue(item.isSelected())
                 self.assertTrue(dialog._pages.currentWidget().isAncestorOf(control))
                 self.assertTrue(control.isVisible())
+
+    def test_shortcut_edits_are_staged_searchable_and_checked_for_conflicts(self):
+        dialog = self._dialog()
+        dialog.show()
+        self.addCleanup(dialog.close)
+        dialog._navigation.setCurrentRow(dialog._page_rows["shortcuts"])
+        QApplication.processEvents()
+        page = dialog.shortcut_page
+        page.search.setText("新建标签")
+        self.assertTrue(page.rows["new_tab"].isVisible())
+        self.assertFalse(page.rows["export"].isVisible())
+        QTest.mouseClick(page.rows["new_tab"], Qt.MouseButton.LeftButton)
+        editor = page.editor
+        QTest.keyClick(editor.field, Qt.Key.Key_E, Qt.KeyboardModifier.ControlModifier)
+        self.assertFalse(editor.confirm.isEnabled())
+        self.assertIn("导出", editor.message.text())
+        QTest.keyClick(editor.field, Qt.Key.Key_J, Qt.KeyboardModifier.ControlModifier)
+        editor.confirm.click()
+        self.assertEqual(page.bindings["new_tab"], ("Ctrl+J",))
+        self.assertIs(dialog.focusWidget(), page.rows["new_tab"])
+        self.assertFalse(self.settings.contains(KEY_SHORTCUTS))
+        page.by_key.setChecked(True)
+        QTest.keyClick(page.search, Qt.Key.Key_J, Qt.KeyboardModifier.ControlModifier)
+        self.assertTrue(page.rows["new_tab"].isVisible())
+        self.assertFalse(page.rows["add"].isVisible())
+        QTest.keyClick(page.search, Qt.Key.Key_F10)
+        self.assertTrue(page.empty.isVisible())
+        dialog.reject()
+        self.assertFalse(self.settings.contains(KEY_SHORTCUTS))
+
+    def test_saved_keys_drive_guide_and_reset_with_other_preferences(self):
+        dialog = self._dialog()
+        page = dialog.shortcut_page
+        page.bindings["export"] = ("Ctrl+Alt+J",)
+        page.edited.emit()
+        self.assertIn("Ctrl+Alt+J", dialog.guide_page.hints[-1][0].text())
+        dialog.updates_page.auto.setChecked(False)
+        self.assertFalse(self.settings.contains(KEY_UPDATE_AUTO))
+        dialog.apply()
+        reopened = self._dialog()
+        self.assertEqual(reopened.shortcut_page.bindings["export"], ("Ctrl+Alt+J",))
+        self.assertFalse(reopened.updates_page.auto.isChecked())
+        reopened.shortcut_page.reset()
+        self.assertEqual(reopened.shortcut_page.bindings["export"], ("Ctrl+E",))
+        self.assertIn("Ctrl+E", reopened.guide_page.hints[-1][0].text())
+
+    def test_feedback_and_home_open_the_correct_destinations(self):
+        from zipmerge.core.updates import HOMEPAGE
+        from zipmerge.ui import settings_info
+        dialog = self._dialog()
+        feedback = dialog.feedback_page
+        feedback.directory = self.tmp / "logs"
+        with mock.patch.object(settings_info.QDesktopServices, "openUrl", return_value=True) as open_url:
+            feedback.issues.click()
+            self.assertEqual(open_url.call_args.args[0].toString(), HOMEPAGE + "/issues/new/choose")
+            self.assertFalse(feedback.directory.exists())
+            feedback.open_log.click()
+            self.assertEqual(Path(open_url.call_args.args[0].toLocalFile()), feedback.directory)
+            feedback.save_log.click()
+            report, = feedback.directory.glob("*.json")
+            self.assertEqual(json.loads(report.read_text("utf-8"))["app"], "ZipMerge")
+            dialog.about_page.home.click()
+            self.assertEqual(open_url.call_args.args[0].toString(), HOMEPAGE)
+            open_url.return_value = False
+            feedback.issues.click()
+            self.assertIn("GitHub", feedback.message.text())
 
     def test_sidebar_keeps_edits_and_scroll_position_until_cancel(self) -> None:
         dialog = self._dialog()

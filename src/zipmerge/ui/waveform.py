@@ -97,7 +97,8 @@ from zipmerge.i18n import tr
 from ..util.settings import DEFAULT_PREVIEW_VOLUME
 from .design import glyph as design_glyph  # noqa: E402
 from .design import icon as design_icon  # noqa: E402
-from .design import mono_font, qcolor  # noqa: E402
+from .design import qcolor  # noqa: E402
+from .design.fonts import tabular_font  # noqa: E402
 from .design.tokens import COMFORTABLE, Palette, palette_for  # noqa: E402
 from .playback_audio import PreviewAudioOutput  # noqa: E402
 
@@ -534,8 +535,8 @@ class WaveformView(QWidget):
         duration = self._peaks.duration if self._peaks is not None else 0
         gap = COMFORTABLE.space_xs
         if duration > 0:
-            font = painter.font()
-            font.setPixelSize(max(1, self.fontInfo().pixelSize() - 2))
+            font = tabular_font(self.font())
+            font.setPixelSize(max(1, round(self.fontInfo().pixelSize() * COMFORTABLE.font_small / COMFORTABLE.font_body)))
             painter.setFont(font)
             ruler_height = painter.fontMetrics().height() + gap * 2
             if height > ruler_height * 2:
@@ -661,8 +662,7 @@ class AudioPreview(QWidget):
 
         self._time_label = QLabel("00:00 / 00:00")
         self._time_label.setProperty("variant", "secondary")
-        self._time_label.setProperty("role", "mono")
-        self._time_label.setFont(mono_font(11))
+        self._time_label.setFont(tabular_font(self._time_label.font()))
 
         self._volume_glyph = QLabel(design_glyph("speaker_2", 16))
         self._volume_glyph.setProperty("variant", "glyph")

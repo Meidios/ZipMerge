@@ -1,2 +1,6 @@
 # Preserve upstream license texts byte-for-byte, including their original spacing.
 licenses/* -text whitespace=-blank-at-eol
+assets/icons/settings-16-regular.svg -text
+assets/icons/caption-*.svg -text
+assets/icons/github-mark.svg -text
+assets/icons/navigation/*.svg -text
