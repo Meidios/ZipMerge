@@ -50,6 +50,12 @@ def set_animations_enabled(value: bool | None) -> None:
     _enabled_cache = None
 
 
+def refresh_animation_preference() -> None:
+    """Read the current Windows animation preference again on the next use."""
+    global _enabled_cache
+    _enabled_cache = None
+
+
 def animate(
     target,
     prop: bytes,

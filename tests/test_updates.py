@@ -171,6 +171,21 @@ class UpdateUITests(unittest.TestCase):
                 self.u.check(manual=True)
                 notice.assert_called_once()
 
+    def test_inline_check_keeps_status_on_page_with_no_modal_notice(self):
+        body = json.dumps(metadata("0.0.1")).encode()
+        def fetch(url, limit, consume, done):
+            consume(body)
+            done("", False)
+        with (patch.object(self.u, "_get", side_effect=fetch), patch.object(QMessageBox, "information") as notice):
+            self.u.check(manual=True, inline=True)
+            self.assertIn("没有可用", self.u.status)
+            notice.assert_not_called()
+        with (patch.object(self.u, "_get", side_effect=lambda url, limit, consume, done: done("offline", False)),
+              patch.object(self.u, "_error") as popup):
+            self.u.check(manual=True, inline=True)
+            self.assertIn("offline", self.u.status)
+            popup.assert_not_called()
+
     def test_history_only_after_successful_upgrade_even_when_checks_are_off(self):
         self.window.settings.set_value(KEY_UPDATE_AUTO, False)
         with patch.object(update_checker, "HistoryDialog") as history:

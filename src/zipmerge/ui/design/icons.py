@@ -14,10 +14,12 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Iterable, Mapping
 
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QByteArray, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 
 from ...util.paths import asset_path
+from .tokens import COMFORTABLE, Palette
 
 ICON_JSON = "FluentSystemIcons-Regular.json"
 ICON_TTF = "FluentSystemIcons-Regular.ttf"
@@ -46,6 +48,7 @@ def qcolor(spec: str | QColor) -> QColor:
 
 # 字形按 size 分档，取不到时依次回退。
 SIZE_FALLBACKS: tuple[int, ...] = (24, 20, 16, 28, 32, 48)
+ICON_RATIOS = (1.0, 1.25, 1.5, 1.7, 2.0, 3.0, 4.0)
 STYLES: tuple[str, ...] = ("regular", "filled")
 
 # PLAN 6.2 用的语义短名到 Fluent 实际名的映射（Fluent 的原始名带序号或 arrow_ 前缀）。
@@ -146,7 +149,7 @@ class IconSet:
         result = QIcon()
         # QIcon selects the representation for the receiving window, including
         # after a move to another screen. Never bind an icon to the primary DPR.
-        for ratio in (1.0, 1.25, 1.5, 1.7, 2.0, 3.0, 4.0):
+        for ratio in ICON_RATIOS:
             pixmap = self.pixmap(name, size, color, ratio=ratio)
             if pixmap is not None:
                 result.addPixmap(pixmap)
@@ -166,6 +169,53 @@ def icons() -> IconSet:
 
 def icon(name: str, size: int = 20, color: str = "#FFFFFF") -> QIcon:
     return _icons.icon(name, size, color)
+
+
+@lru_cache(maxsize=12)
+def github_icon(size: int, color: str) -> QIcon:
+    result = QIcon()
+    _add_svg(result, "github-mark.svg", size, color, QIcon.Mode.Normal)
+    return result
+
+
+@lru_cache(maxsize=12)
+def settings_icon(color: str) -> QIcon:
+    result = QIcon()
+    _add_svg(result, "settings-16-regular.svg", COMFORTABLE.icon_sm, color, QIcon.Mode.Normal)
+    return result
+
+
+@lru_cache(maxsize=32)
+def navigation_icon(page: str, color: str) -> QIcon:
+    result = QIcon()
+    _add_svg(result, f"navigation/{page}.svg", COMFORTABLE.nav_icon, color, QIcon.Mode.Normal)
+    return result
+
+
+@lru_cache(maxsize=16)
+def caption_icon(name: str, palette: Palette) -> QIcon:
+    result = QIcon()
+    for mode, color in ((QIcon.Mode.Normal, palette.text_secondary), (QIcon.Mode.Active, palette.text_primary),
+                        (QIcon.Mode.Disabled, palette.text_disabled)):
+        _add_svg(result, f"caption-{name}.svg", COMFORTABLE.icon_md, color, mode)
+    return result
+
+
+def _add_svg(result: QIcon, filename: str, size: int, color: str, mode: QIcon.Mode) -> None:
+    svg = asset_path("icons", filename).read_bytes()
+    renderer = QSvgRenderer(QByteArray(svg.replace(b"currentColor", color.encode("ascii"))))
+    if filename == "settings-16-regular.svg":
+        # WPF's Stretch=Uniform fits the path bounds, excluding SVG artboard padding.
+        renderer.setViewBox(QRectF(2, 2, 12, 12))
+    for ratio in ICON_RATIOS:
+        side = round(size * ratio)
+        pixmap = QPixmap(side, side)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        renderer.render(painter)
+        painter.end()
+        pixmap.setDevicePixelRatio(ratio)
+        result.addPixmap(pixmap, mode)
 
 
 def glyph(name: str, size: int = 16) -> str:
@@ -216,6 +266,7 @@ def qss_glyph_urls(
     """生成 QSS 模板需要的字形图片 URL；缺失时返回 ``none``。"""
     specs = {
         "check": ("checkmark", 14, on_accent),
+        "menu_check": ("checkmark", 14, text_color),
         "chevron_down": ("chevron_down", 16, secondary_color),
         "chevron_up": ("chevron_up", 16, secondary_color),
         "chevron_right": ("chevron_right", 16, secondary_color),

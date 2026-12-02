@@ -109,7 +109,9 @@ def _parse_args(argv):
     return parser.parse_args(argv)
 
 
-def _configure_app(app: QApplication) -> None:
+def _configure_app(app: QApplication):
+    from zipmerge.ui.design import ThemeService
+
     install_qt_language(app)
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(APP_NAME)
@@ -117,6 +119,10 @@ def _configure_app(app: QApplication) -> None:
     icon = QIcon(str(asset_path("icons", "ZipMerge.ico")))
     if not icon.isNull():
         app.setWindowIcon(icon)
+    theme = ThemeService(app)
+    theme.restore(Settings())
+    theme.apply_to(app)
+    return theme
 
 
 def _run_extract_here(paths: list[str], settings: Settings) -> int:
@@ -237,13 +243,12 @@ def main(argv=None) -> int:
         send(action, args.paths)
         return 0
 
-    from zipmerge.ui.design import ThemeService
     from zipmerge.ui.main_window import MainWindow
     from zipmerge.ui.integration_onboarding import run_post_install_integration_prompt
 
     app = QApplication(sys.argv if argv is None else [sys.argv[0], *argv])
     # 任务栏 / 标题栏图标设到 QApplication 上，任务栏分组与 Alt+Tab 才认。
-    _configure_app(app)
+    theme = _configure_app(app)
 
     settings = Settings()
     # 自定义识别后缀要在建窗口前生效，源包面板与关联候选都读这张表（PLAN 8.2）
@@ -266,14 +271,12 @@ def main(argv=None) -> int:
     temp_root = Path(str(settings.value(KEY_TEMP_ROOT, "") or default_root()))
     purge_stale(temp_root)
 
-    theme = ThemeService(app)
     window = MainWindow(settings=settings, theme=theme)
 
     server = SingleInstanceServer()
     server.request_received.connect(lambda request: _dispatch_request(window, request))
     server.listen()
 
-    theme.apply_to(app)
     theme.start_watching()
     window.show()
 

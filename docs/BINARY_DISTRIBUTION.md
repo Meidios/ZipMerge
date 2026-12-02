@@ -1,4 +1,4 @@
-# ZipMerge 0.1.8 — Binary distribution notices
+# ZipMerge 0.1.24 — Binary distribution notices
 
 ## English
 
@@ -13,11 +13,11 @@ build configuration, and shared-library hashes. NOTICE_HASHES.json verifies
 the complete notice tree. Some upstream source notice collections also cover
 optional features not compiled into this application.
 
-The same release provides `ZipMerge-0.1.8-ThirdParty-Notices.zip` and
-`ZipMerge-0.1.8-ThirdParty-Sources.7z`. These contain the notices and the
+The same release provides `ZipMerge-0.1.24-ThirdParty-Notices.zip` and
+`ZipMerge-0.1.24-ThirdParty-Sources.7z`. These contain the notices and the
 unmodified corresponding source archives listed in the manifest, respectively.
 They are available alongside the installer, without a purchase or account:
-https://github.com/Meidios/ZipMerge/releases/tag/v0.1.8
+https://github.com/Meidios/ZipMerge/releases/tag/v0.1.24
 
 | Component | Version | Applicable terms and location |
 | --- | --- | --- |
@@ -31,7 +31,10 @@ https://github.com/Meidios/ZipMerge/releases/tag/v0.1.8
 | libffi | 3.4.4 | MIT; upstream/libffi. |
 | Pillow and its bundled codec libraries | 12.1.0 | HPND and the individual library licenses, reproduced in project-assets/Pillow.txt. |
 | Fluent UI System Icons | Font locked by config/sources.json | MIT, Microsoft Corporation; project-assets/Fluent-Icons.txt. |
-| Noto Sans SC | Fonts locked by config/sources.json | SIL Open Font License 1.1; project-assets/Noto-OFL.txt. |
+| Lucide | 标题栏撤销、重做和设置侧栏图标 | ISC，含 Feather 的 MIT 声明，见 project-assets/Lucide.txt。 |
+| GitHub Octicons | 问题反馈页的 GitHub 标识 | MIT，见 project-assets/Octicons.txt。 |
+| Noto Sans SC | FrameNote 0.9.6 分发的中文可变字体 | SIL Open Font License 1.1，见 project-assets/Noto-OFL.txt。 |
+| Inter | FrameNote 0.9.6 分发的四个静态字重，散列见 config/sources.json | SIL Open Font License 1.1，见 project-assets/Inter-OFL.txt。 |
 | Inno Setup Simplified Chinese translation | Included translation | MIT, kirakira; project-assets/Inno-Setup-Chinese.txt. |
 | Inno Setup installer engine | 6.7.3 | Inno Setup license; Inno-Setup-6.7.3-LICENSE.txt. |
 | PyInstaller bootloader | 6.18.0 | GPL-2.0-or-later with the explicit bootloader distribution exception; PyInstaller-COPYING.txt and upstream/pyinstaller. The exception permits distribution of this MIT application without applying the GPL to the application. |
@@ -59,7 +62,7 @@ instructions. FFMPEG_BUILD.json preserves the actual upstream compiler options;
 its original build-machine paths are informational, not required local paths.
 
 To rebuild the application against replacement bindings, use the project source
-at tag v0.1.8, install the modified PySide6/Shiboken6 wheels, preserve the
+at tag v0.1.24, install the modified PySide6/Shiboken6 wheels, preserve the
 compatible APIs, and build the PyInstaller onedir bundle described in the README.
 The public-release preparation script pins official versions and hashes for
 verification; for a modified local build, regenerate its source and notice
@@ -89,6 +92,6 @@ Qt 和绑定库在 `_internal/PySide6/`、`_internal/shiboken6/`；FFmpeg 在
 修改版需匹配 Windows x64、Python ABI、导出符号和共享库 ABI。
 
 源码资料包保留相关上游源码、许可证和构建脚本。本项目未修改这些上游库。
-可按上游说明构建共享库，或使用 v0.1.8 项目源码和修改版绑定重新打包；具体流程见 README。
+可按上游说明构建共享库，或使用 v0.1.24 项目源码和修改版绑定重新打包。具体流程见 README。
 正式发布校验锁定官方版本与哈希，修改构建时应重新生成对应的源码和许可清单。
 不需要激活密钥、签名绕过或安装秘密即可运行修改版。

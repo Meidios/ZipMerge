@@ -13,8 +13,8 @@ DARK = "dark"
 LIGHT = "light"
 MODES: tuple[str, ...] = (DARK, LIGHT)
 
-# 读取系统强调色失败时的回退值（Windows 默认蓝）
-DEFAULT_ACCENT = "#0078D4"
+# FrameNote accent when the platform has no readable preference.
+DEFAULT_ACCENT = "#A8DDFD"
 
 
 def _clamp(value: float) -> int:
@@ -118,6 +118,9 @@ class Palette:
     text_secondary: str
     text_disabled: str
     accent: str
+    accent_fill: str
+    accent_text: str
+    link: str
     accent_hover: str
     accent_pressed: str
     on_accent: str
@@ -129,6 +132,7 @@ class Palette:
     source_badge: str
     selection: str
     selection_solid: str
+    selection_on_card: str
     scrollbar: str
     tooltip: str
 
@@ -137,17 +141,51 @@ class Palette:
 class Metrics:
     """间距 / 圆角 / 字号 / 行高 / 动效时长。"""
 
-    radius_control: int = 5
-    radius_panel: int = 6
+    radius_small: int = 5
+    radius_control: int = 7
+    radius_panel: int = 9
+    radius_section: int = 12
     space_xs: int = 4
+    space_tight: int = 6
     space_sm: int = 8
+    space_inline: int = 10
     space_md: int = 12
+    settings_card_gap: int = 14
+    settings_service_icon: int = 30
     space_lg: int = 16
     space_xl: int = 24
     font_small: int = 12
+    font_note: int = 13
     font_body: int = 14
     font_subtitle: int = 17
+    font_history: int = 18
+    font_dialog: int = 19
     font_title: int = 20
+    note_line_height: int = 21
+    prose_line_height: int = 23
+    caption_height: int = 34
+    dialog_caption_height: int = 38
+    settings_title_inset: int = 20
+    toolbar_height: int = 58
+    toolbar_inset: int = 18
+    history_button_width: int = 40
+    history_button_height: int = 26
+    menu_header_width: int = 56
+    menu_header_height: int = 26
+    menu_face_left: int = 5
+    menu_face_right: int = 9
+    menu_header_padding: int = 7
+    menu_row_width: int = 168
+    menu_row_height: int = 22
+    menu_mark_width: int = 20
+    caption_button_width: int = 46
+    caption_button_height: int = 30
+    session_close_width: int = 32
+    nav_icon: int = 17
+    nav_width: int = 160
+    nav_tile_margin: int = 2
+    nav_tile_padding_x: int = 13
+    nav_tile_padding_y: int = 10
     row_height: int = 32
     control_height: int = 32
     icon_sm: int = 14
@@ -157,13 +195,17 @@ class Metrics:
     duration_tab: int = 150
     duration_drop: int = 120
     duration_toast: int = 200
+    pointer_light_radius: int = 64
+    pointer_light_alpha: int = 43
+    duration_pointer_light: int = 140
 
 
 SOURCE_MARKERS = ("#629AC0", "#A08DB8", "#6FA58D", "#B38D67", "#B78298")
 SELECTION_STRIPE = 3
 
 COMFORTABLE = Metrics()
-COMPACT = replace(COMFORTABLE, row_height=28, control_height=28, icon_sm=12, icon_md=16, icon_lg=20)
+COMPACT = replace(COMFORTABLE, row_height=28, control_height=28, nav_tile_padding_y=8,
+                  icon_sm=12, icon_md=16, icon_lg=20)
 
 DENSITIES: dict[str, Metrics] = {"comfortable": COMFORTABLE, "compact": COMPACT}
 
@@ -197,8 +239,11 @@ def metrics_for_density(density: str, font_scale: int = DEFAULT_FONT_SCALE) -> M
     return replace(
         base,
         font_small=_scale_font(base.font_small, scale),
+        font_note=_scale_font(base.font_note, scale),
         font_body=_scale_font(base.font_body, scale),
         font_subtitle=_scale_font(base.font_subtitle, scale),
+        font_history=_scale_font(base.font_history, scale),
+        font_dialog=_scale_font(base.font_dialog, scale),
         font_title=_scale_font(base.font_title, scale),
     )
 
@@ -208,14 +253,20 @@ def palette_for(mode: str, accent: str | None = DEFAULT_ACCENT) -> Palette:
     raw_accent = normalize_accent(accent)
     selection_alpha = 0.14 if mode == LIGHT else 0.18
     layer = "#F4F6F9" if mode == LIGHT else "#202022"
+    card = "#F8FAFC" if mode == LIGHT else "#252628"
+    # Include the darkest light surface and the brightest dark interaction
+    # surface so links remain readable on highlighted items as well.
+    link_base = "#5A7788" if mode == LIGHT and raw_accent == DEFAULT_ACCENT else raw_accent
+    link = _visible_accent(link_base, "#E2E7ED" if mode == LIGHT else "#44484E", mode, 4.5)
+    accent_text = _visible_accent(raw_accent, card, mode, 4.5)
     if mode == LIGHT:
-        acc = _visible_accent(raw_accent, "#F8FAFC", LIGHT)
+        acc = _visible_accent(raw_accent, card, LIGHT)
         return Palette(
             mode=LIGHT,
             base="#E5E9EE",
             chrome="#EDF0F4",
             layer=layer,
-            card="#F8FAFC",
+            card=card,
             canvas="#EEF2F6",
             hover="#EBEFF4",
             pressed="#E2E7ED",
@@ -225,27 +276,31 @@ def palette_for(mode: str, accent: str | None = DEFAULT_ACCENT) -> Palette:
             text_secondary="#495766",
             text_disabled="#7B8794",
             accent=acc,
-            accent_hover=darken(acc, 0.08),
-            accent_pressed=darken(acc, 0.18),
-            on_accent=on_color(acc),
+            accent_fill=raw_accent,
+            accent_text=accent_text,
+            link=link,
+            accent_hover=darken(raw_accent, 0.08),
+            accent_pressed=darken(raw_accent, 0.18),
+            on_accent=on_color(raw_accent),
             danger="#C23D43",
             danger_bg=rgba("#C23D43", 0.10),
-            warning="#B17719",
-            success="#1F9952",
+            warning=_visible_accent("#B17719", "#E2E7ED", LIGHT, 4.5),
+            success=_visible_accent("#1F9952", "#E2E7ED", LIGHT, 4.5),
             waveform="#517693",
             source_badge="#3F719D",
             selection=rgba(acc, selection_alpha),
             selection_solid=mix(layer, acc, selection_alpha),
+            selection_on_card=mix(card, acc, selection_alpha),
             scrollbar=rgba("#495766", 0.30),
-            tooltip="#F8FAFC",
+            tooltip=layer,
         )
-    acc = _visible_accent(raw_accent, "#252628", DARK)
+    acc = _visible_accent(raw_accent, card, DARK)
     return Palette(
         mode=DARK,
         base="#141416",
         chrome="#1B1B1D",
         layer=layer,
-        card="#252628",
+        card=card,
         canvas="#18181A",
         hover="#2A2B2E",
         pressed="#18181A",
@@ -255,9 +310,12 @@ def palette_for(mode: str, accent: str | None = DEFAULT_ACCENT) -> Palette:
         text_secondary="#A5AAB2",
         text_disabled="#6E747C",
         accent=acc,
-        accent_hover=lighten(acc, 0.14),
-        accent_pressed=darken(acc, 0.12),
-        on_accent=on_color(acc),
+        accent_fill=raw_accent,
+        accent_text=accent_text,
+        link=link,
+        accent_hover=lighten(raw_accent, 0.14),
+        accent_pressed=darken(raw_accent, 0.12),
+        on_accent=on_color(raw_accent),
         danger="#E04F4F",
         danger_bg=rgba("#E04F4F", 0.16),
         warning="#E0AE4A",
@@ -266,6 +324,7 @@ def palette_for(mode: str, accent: str | None = DEFAULT_ACCENT) -> Palette:
         source_badge="#477FA8",
         selection=rgba(acc, selection_alpha),
         selection_solid=mix(layer, acc, selection_alpha),
+        selection_on_card=mix(card, acc, selection_alpha),
         scrollbar="#4E5258",
-        tooltip="#242527",
+        tooltip=layer,
     )

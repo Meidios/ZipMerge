@@ -12,9 +12,14 @@ import threading
 import time
 from ctypes import wintypes
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QApplication, QDialog
 
 from . import qss as qss_module
+from .dwm import set_dark_titlebar
+from .focus import KeyboardFocusCues
+from .pointer_light import PointerLights
 from .tokens import (
     DARK,
     DEFAULT_FONT_SCALE,
@@ -154,6 +159,22 @@ class ThemeService(QObject):
         self._palette = self._compute_palette()
         self._metrics = metrics_for_density(self._density, self._font_scale)
         self._registry_signal.connect(self.refresh, Qt.ConnectionType.QueuedConnection)
+        self.application = None
+
+    def restore(self, settings) -> None:
+        from ...util.settings import KEY_ACCENT, KEY_DENSITY, KEY_FONT_SCALE, KEY_THEME_MODE
+        from .tokens import DENSITIES
+
+        mode = settings.value(KEY_THEME_MODE, "")
+        if mode in THEME_MODES:
+            self.set_mode(mode)
+        accent = settings.value(KEY_ACCENT, "")
+        if accent:
+            self.set_accent(accent)
+        density = settings.value(KEY_DENSITY, "")
+        if density in DENSITIES:
+            self.set_density(density)
+        self.set_font_scale(settings.value(KEY_FONT_SCALE, DEFAULT_FONT_SCALE, int))
 
     # -- 状态读取 -------------------------------------------------------
     @property
@@ -228,6 +249,8 @@ class ThemeService(QObject):
         from .fonts import mono_family, ui_family
         from .icons import icons, qss_glyph_urls
 
+        KeyboardFocusCues.install(QApplication.instance())
+        PointerLights.install(QApplication.instance())
         glyph_urls = None
         try:
             if icons().loaded:
@@ -249,8 +272,52 @@ class ThemeService(QObject):
         )
 
     def apply_to(self, app) -> None:
-        """把当前主题写入 QApplication。"""
+        """Share the live palette with menus, dialogs and independent Shell jobs."""
+        if self.application is not app:
+            self.application = app
+            self.changed.connect(self._refresh_application)
+            self.metrics_changed.connect(self._refresh_application)
+            app.installEventFilter(self)
+        self._refresh_application()
+
+    def _refresh_application(self, *_args) -> None:
+        from .fonts import ui_font
+
+        app = self.application
+        font = ui_font(self._metrics.font_body)
+        # Native Qt popups derive a point-sized font from the application.
+        # Widget styles use logical pixels on their own screen.
+        screen = app.primaryScreen()
+        dpi = screen.logicalDotsPerInchY() if screen else 96
+        font.setPointSizeF(self._metrics.font_body * 72 / dpi)
+        if app.font() != font:
+            app.setFont(font)
+        colors = self.palette()
+        role = QPalette.ColorRole
+        palette = QPalette()
+        for key, value in {
+            role.Window: colors.base, role.Base: colors.card, role.Button: colors.card,
+            role.WindowText: colors.text_primary, role.Text: colors.text_primary,
+            role.ButtonText: colors.text_primary, role.PlaceholderText: colors.text_secondary,
+            role.Link: colors.link, role.LinkVisited: colors.link, role.Accent: colors.accent,
+            role.Highlight: colors.selection_solid, role.HighlightedText: colors.text_primary,
+            role.ToolTipBase: colors.tooltip, role.ToolTipText: colors.text_primary,
+        }.items():
+            palette.setColor(key, QColor(value))
+        for key in (role.Text, role.WindowText, role.ButtonText):
+            palette.setColor(QPalette.ColorGroup.Disabled, key, QColor(colors.text_disabled))
+        app.setPalette(palette)
         app.setStyleSheet(self.stylesheet())
+        if app.platformName() == "windows":
+            for widget in app.topLevelWidgets():
+                if isinstance(widget, QDialog) and widget.isVisible():
+                    set_dark_titlebar(int(widget.winId()), colors.mode == DARK)
+
+    def eventFilter(self, watched, event):
+        if (event.type() == QEvent.Type.Show and isinstance(watched, QDialog)
+                and self.application.platformName() == "windows"):
+            set_dark_titlebar(int(watched.winId()), self.effective_mode == DARK)
+        return False
 
     # -- 监听 -----------------------------------------------------------
     def start_watching(self) -> None:

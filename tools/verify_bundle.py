@@ -31,8 +31,12 @@ REQUIRED_FILES: tuple[str, ...] = (
     "PySide6/translations/qtbase_zh_CN.qm", "PySide6/translations/qtbase_zh_TW.qm",
     "assets/fonts/FluentSystemIcons-Regular.ttf",
     "assets/fonts/FluentSystemIcons-Regular.json",
-    "assets/fonts/NotoSansSC-Regular.otf",
-    "assets/fonts/NotoSansSC-Medium.otf",
+    "assets/icons/settings-16-regular.svg",
+    "assets/icons/github-mark.svg",
+    "assets/icons/caption-undo.svg", "assets/icons/caption-redo.svg",
+    "assets/fonts/NotoSansSC.ttf",
+    "assets/fonts/Inter-Regular.ttf", "assets/fonts/Inter-Medium.ttf",
+    "assets/fonts/Inter-SemiBold.ttf", "assets/fonts/Inter-Bold.ttf",
     "assets/icons/ZipMerge.ico",
     "assets/icons/ZipMergeArchive.ico",
     "vendor/7zip/7z.exe",
@@ -47,6 +51,7 @@ REQUIRED_FILES: tuple[str, ...] = (
     "legal/SOURCE_MANIFEST.json",
     "legal/FFMPEG_BUILD.json",
     "legal/LICENSE",
+    "legal/project-assets/Octicons.txt",
 )
 
 #: ffmpeg 共享库必须同时出现在包根与 PySide6 包目录（见 installer/zipmerge.spec 的说明）
@@ -121,6 +126,24 @@ def check_exe(problems: list[str]) -> str:
     return output or "(无输出)"
 
 
+def check_ui_assets(problems: list[str]) -> None:
+    manifest = json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))
+    fonts = {item["dest"]: item["sha256"] for item in manifest["assets"]
+             if item.get("dest", "").startswith("assets/fonts/")}
+    icons = {item["path"]: item["sha256"] for item in manifest["vendored_icons"]}
+    for relative, expected in (fonts | icons).items():
+        path = INTERNAL / relative
+        if path.is_file():
+            with path.open("rb") as handle:
+                if hashlib.file_digest(handle, "sha256").hexdigest() != expected:
+                    problems.append(f"界面资源版本不符 {relative}")
+        else:
+            problems.append(f"缺少清单内的界面资源 {relative}")
+    for path in (INTERNAL / "assets/fonts").glob("*"):
+        if path.is_file() and path.relative_to(INTERNAL).as_posix() not in fonts:
+            problems.append(f"包含未登记的字体资源 {path.name}")
+
+
 def check_legal(problems: list[str]) -> None:
     """Reject missing/tampered notices and binary/manifest FFmpeg mismatches."""
     legal = INTERNAL / "legal"
@@ -180,6 +203,7 @@ def main() -> int:
 
     sevenzip_line = check_sevenzip(problems)
     exe_line = check_exe(problems)
+    check_ui_assets(problems)
     check_legal(problems)
     total = sum(item.stat().st_size for item in BUNDLE.rglob("*") if item.is_file())
 

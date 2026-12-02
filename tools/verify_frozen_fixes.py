@@ -59,6 +59,82 @@ class BundleLoader(importlib.abc.MetaPathFinder, importlib.abc.Loader):
             exec(code, module.__dict__)
 
 
+def verify_caption_input(window):
+    """Exercise both HWNDs even on desktops where the test window is obscured."""
+    from ctypes import wintypes
+    from PySide6.QtCore import QCoreApplication, QEvent, QPoint
+    from PySide6.QtWidgets import QApplication
+
+    caption = getattr(window, "_caption", None)
+    if caption is None:
+        return  # This platform uses the standard window frame.
+    from zipmerge.ui.design.caption import _TitleBarInfoEx, WM_GETTITLEBARINFOEX, WM_NCHITTEST
+
+    user = caption.user
+    user.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+    user.WindowFromPoint.argtypes = [wintypes.POINT]
+    user.WindowFromPoint.restype = wintypes.HWND
+    user.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    user.GetAncestor.restype = wintypes.HWND
+    hwnd = int(window.winId())
+    row = window.menuWidget()
+    child = int(row.winId())  # Opening a dialog can create this child HWND in the application.
+
+    def screen_point(point):
+        ratio = row.devicePixelRatioF()
+        native = wintypes.POINT(round(point.x() * ratio), round(point.y() * ratio))
+        assert user.ClientToScreen(child, ctypes.byref(native))
+        return native
+
+    original_min_width = row.minimumWidth()
+    for state in ("normal", "maximized", "wide layout"):
+        if state == "wide layout":
+            # Also reproduce small-screen layout overflow on a large monitor.
+            window.showNormal()
+            QApplication.processEvents()
+            row.setMinimumWidth(window.screen().availableGeometry().width() + 2 * window.settings_button.width())
+        if state == "normal":
+            window.showNormal()
+        else:
+            window.showMaximized()
+        QApplication.processEvents()
+        # Resizing updates the native inset and posts the caption layout for the next event turn.
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+        info = _TitleBarInfoEx()
+        info.cbSize = ctypes.sizeof(info)
+        user.SendMessageW(hwnd, WM_GETTITLEBARINFOEX, 0, ctypes.addressof(info))
+        # On a narrow desktop the midpoint of the row can be the Redo button.
+        # Exercise the actual space between the history controls and Settings.
+        layout = row.layout()
+        space = next(layout.itemAt(i).geometry() for i in range(layout.count()) if layout.itemAt(i).spacerItem())
+        drag = QPoint(space.center().x(), row.rect().center().y())
+        assert space.width() > 0 and row.childAt(drag) is None, ("no draggable space", space, drag)
+        points = [("drag", screen_point(drag), 2)]
+        for label, control in (("menu", window.menuBar()), ("redo", window._history_buttons[-1]),
+                               ("settings", window.settings_button)):
+            points.append((label, screen_point(control.mapTo(row, control.rect().center())), 1))
+        for label, index, expected in (("minimize", 2, 8), ("maximize/restore", 3, 9), ("close", 5, 20)):
+            r = info.rgrect[index]
+            assert r.right > r.left and r.bottom > r.top, (label, "missing native button")
+            points.append((label, wintypes.POINT((r.left + r.right) // 2, (r.top + r.bottom) // 2), expected))
+        settings = window.settings_button
+        settings_right = screen_point(settings.mapTo(row, settings.rect().topRight())).x
+        assert settings_right <= info.rgrect[2].left, (
+            state, "settings overlaps native buttons", settings_right, info.rgrect[2].left,
+        )
+        for label, point, expected in points:
+            position = ((point.y & 0xffff) << 16) | (point.x & 0xffff)
+            assert user.SendMessageW(child, WM_NCHITTEST, 0, position) == -1, (label, "child consumed input")
+            actual = user.SendMessageW(hwnd, WM_NCHITTEST, 0, position)
+            assert actual == expected, (label, expected, actual, point.x, point.y, row.size(), row.devicePixelRatioF())
+            receiver = user.WindowFromPoint(point)
+            if receiver and user.GetAncestor(receiver, 2) == hwnd:
+                assert user.SendMessageW(receiver, WM_NCHITTEST, 0, position) == expected, (label, "mouse routing")
+    row.setMinimumWidth(original_min_width)
+    window.showNormal()
+    QApplication.processEvents()
+
+
 def verify_ui(output, scale):
     from PySide6.QtCore import QSettings, QSize, QTimer
     from PySide6.QtWidgets import QApplication
@@ -82,6 +158,7 @@ def verify_ui(output, scale):
         window = MainWindow(settings=settings, theme=ThemeService())
         window.resize(1180, 720)
         window.show()
+        verify_caption_input(window)
         source = root / "中文素材"
         (source / "目录" / "空目录").mkdir(parents=True)
         (source / "音效清单.txt").write_text("frozen asset verification", encoding="utf-8")

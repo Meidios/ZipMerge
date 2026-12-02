@@ -4,28 +4,26 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QEvent, QSize, Qt
+from PySide6.QtGui import QTextBlockFormat, QTextCursor
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QMessageBox,
-    QVBoxLayout,
+    QComboBox, QDialog, QDialogButtonBox, QLabel,
+    QScrollArea, QVBoxLayout, QWidget,
 )
 
 from .. import __version__
-from ..core.updates import HOMEPAGE, VERSION, localized_notes
+from ..core.updates import VERSION, localized_notes
 from ..i18n import tr
 from ..util.paths import app_root
 from .design.tokens import COMFORTABLE as M
+from .design.widgets import ParagraphLabel, WrappingRow, available_screen_size
 from .language import current_language
 from .markdown_view import MarkdownView
 
 
-def open_project_page(parent, url: str) -> None:
-    if not QDesktopServices.openUrl(QUrl(url)):
-        QMessageBox.information(parent, tr("无法打开浏览器"), url)
-
-
 def _label(text, variant=None):
+    if variant in (None, "secondary"):
+        return ParagraphLabel(text, variant=variant or "body")
     label = QLabel(text)
     label.setTextFormat(Qt.TextFormat.PlainText)
     label.setWordWrap(True)
@@ -56,50 +54,83 @@ class InfoDialog(QDialog):
 
 class AboutDialog(InfoDialog):
     def __init__(self, parent):
+        from .settings_info import AboutPage
         super().__init__(parent, tr("关于 ZipMerge"), 500)
-        heading = QHBoxLayout()
-        logo = QLabel()
-        logo.setPixmap(self.windowIcon().pixmap(48, 48))
-        heading.addWidget(logo)
-        titles = QVBoxLayout()
-        titles.addWidget(_label("ZipMerge", "title"))
-        titles.addWidget(_label(tr("版本 {0} · 作者 MEI", __version__), "secondary"))
-        heading.addLayout(titles, 1)
-        self.body.addLayout(heading)
-        self.body.addWidget(_label(tr("在一个窗口里整理多个压缩包，预览素材，再导出一个交付包。")))
-        self.body.addWidget(_label(tr("如果 ZipMerge 帮你省下了时间，欢迎到 GitHub 给项目点个 Star。"), "secondary"))
-        project = self.buttons.addButton(tr("GitHub 主页"), QDialogButtonBox.ButtonRole.ActionRole)
-        project.clicked.connect(lambda: open_project_page(self, HOMEPAGE))
+        self.body.addWidget(AboutPage())
         self.finish()
         self.resize(500, self.sizeHint().height())
 
 
 class HelpDialog(InfoDialog):
     def __init__(self, parent):
-        super().__init__(parent, tr("使用帮助"))
-        self.body.addWidget(_label(tr("从源包到交付包"), "title"))
-        self.body.addWidget(_label(tr("以音效和语音为例：把两份素材包放进同一个会话，整理成 SFX 和 VO 两个目录，最后导出一个 ZIP。"), "secondary"))
-        for title, description in (
-            (tr("1. 添加素材"), tr("把 ZIP、7z 或 RAR 拖到窗口，或点击「添加压缩包」。左栏保留源包；散文件和文件夹可以直接拖入目标结构。")),
-            (tr("2. 整理和预览"), tr("在「目标结构」里移动、重命名或删除条目，只会改变导出结构，不会改写源包。选中文件即可预览，音频和视频可按空格播放或暂停。")),
-            (tr("3. 命名和导出"), tr("在底部选择输出目录、格式和命名字段，核对「文件名」后点击「导出」。想直接拖给同事，可先「生成临时包」，再从文件卡片拖出。")),
-        ):
-            group = QVBoxLayout()
-            group.setSpacing(M.space_xs)
-            group.addWidget(_label(title, "subtitle"))
-            group.addWidget(_label(description))
-            self.body.addLayout(group)
+        from .settings_info import GuidePage
+        from .shortcuts import defaults, load_bindings
+        super().__init__(parent, tr("使用说明"))
+        settings = getattr(parent, "settings", None)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(GuidePage(load_bindings(settings) if settings is not None else defaults()))
+        self.body.addWidget(scroll, 1)
         self.finish()
-        self.resize(580, self.sizeHint().height())
+        self.resize(QSize(580, 540).boundedTo(available_screen_size(self)))
 
 
 class NotesView(MarkdownView):
+    def _set_leading(self):
+        block = self.document().begin()
+        cursor = QTextCursor(self.document())
+        fmt = QTextBlockFormat()
+        fmt.setLineHeight(round(self.fontInfo().pixelSize() * M.prose_line_height / M.font_body),
+                          QTextBlockFormat.LineHeightTypes.MinimumHeight.value)
+        cursor.beginEditBlock()
+        while block.isValid():
+            if not block.blockFormat().headingLevel():
+                cursor.setPosition(block.position())
+                cursor.mergeBlockFormat(fmt)
+            block = block.next()
+        cursor.endEditBlock()
+
+    def changeEvent(self, event):  # noqa: N802
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange and self.document() is not None:
+            self._set_leading()
+
     def show_notes(self, notes: str):
         text = localized_notes(notes, current_language())
         if text:
             self.show_markdown(text)
         else:
             self.setPlainText(tr("此版本没有提供更新说明。"))
+        self._set_leading()
+        self.verticalScrollBar().setValue(0)
+
+
+class ReleaseHistory(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.versions = QComboBox()
+        layout.addLayout(WrappingRow.widgets(_label(tr("查看版本")), self.versions))
+        self.notes = NotesView()
+        self.versions.setAccessibleName(tr("查看版本"))
+        self.notes.setAccessibleName(tr("更新记录"))
+        layout.addWidget(self.notes, 1)
+        folder = app_root() / "docs" / "releases"
+        versions = {p.stem[1:] for p in folder.glob("v*.md") if re.fullmatch("v" + VERSION, p.stem)}
+        if __version__ in versions or not versions:
+            self.versions.addItem(tr("当前版本 {0}", __version__), __version__)
+        for version in sorted(versions - {__version__}, key=lambda v: tuple(map(int, v.split("."))), reverse=True):
+            self.versions.addItem(version, version)
+
+        def show_version():
+            try:
+                text = (folder / f"v{self.versions.currentData()}.md").read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                text = ""
+            self.notes.show_notes(text)
+        self.versions.currentIndexChanged.connect(show_version)
+        show_version()
 
 
 class HistoryDialog(InfoDialog):
@@ -107,31 +138,12 @@ class HistoryDialog(InfoDialog):
         super().__init__(parent, tr("更新记录"), 620)
         self.resize(620, 440)
         self.body.addWidget(_label(tr("已更新至 ZipMerge {0}", __version__) if previous else
-                                   tr("ZipMerge {0}", __version__), "title"))
+                                   tr("ZipMerge {0}", __version__), "historyTitle"))
         if previous:
             self.body.addWidget(_label(tr("上次版本：{0}", previous), "secondary"))
-        row = QHBoxLayout()
-        row.addWidget(_label(tr("查看版本")))
-        self.versions = QComboBox()
-        row.addWidget(self.versions)
-        row.addStretch()
-        self.body.addLayout(row)
-        self.notes = NotesView()
-        self.body.addWidget(self.notes, 1)
-        folder = app_root() / "docs" / "releases"
-        versions = {p.stem[1:] for p in folder.glob("v*.md") if re.fullmatch("v" + VERSION, p.stem)}
-        self.versions.addItem(tr("当前版本 {0}", __version__), __version__)
-        for version in sorted(versions - {__version__}, key=lambda v: tuple(map(int, v.split("."))), reverse=True):
-            self.versions.addItem(version, version)
-
-        def show_version():
-            try:
-                text = (folder / f"v{self.versions.currentData()}.md").read_text(encoding="utf-8")
-            except OSError:
-                text = ""
-            self.notes.show_notes(text)
-        self.versions.currentIndexChanged.connect(show_version)
-        show_version()
+        history = ReleaseHistory()
+        self.versions, self.notes = history.versions, history.notes
+        self.body.addWidget(history, 1)
         self.finish()
 
 

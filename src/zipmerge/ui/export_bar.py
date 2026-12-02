@@ -9,11 +9,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QStandardItemModel
+from PySide6.QtCore import QEvent, QPoint, QSignalBlocker, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QFontMetrics, QPalette, QStandardItemModel
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
+    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -22,12 +23,16 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSizePolicy,
+    QStyle,
+    QStyleOptionComboBox,
+    QStylePainter,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from zipmerge.i18n import tr
+from .design.widgets import WrappingRow
 from ..core import (
     DEFAULT_TEMPLATE,
     TEMPLATE_FIELDS,
@@ -57,7 +62,9 @@ from ..util.settings import (
 )
 from . import fmt
 from .design import icon as design_icon
+from .design.icons import settings_icon
 from .design.tokens import COMFORTABLE, Palette, palette_for
+from .output_path import OutputPathField
 from .target_model import ARCHIVE_EXT
 from .temporary_archive import TemporaryArchiveCard
 
@@ -80,6 +87,123 @@ CUSTOM_TEMPLATE_LABEL = "（自定义）"
 
 #: 模板库为空时由旧 naming/* 键生成的兜底条目名
 DEFAULT_TEMPLATE_NAME = "默认"
+
+
+class _ExportOptionCombo(QComboBox):
+    """Keep a muted caption inside the closed selector and plain values in its list."""
+
+    def __init__(self, caption: str) -> None:
+        super().__init__()
+        self.setAccessibleName(caption)
+        self._caption = caption + " ·"
+
+    def _caption_font(self):
+        font = self.font()
+        font.setPixelSize(round(self.fontInfo().pixelSize() * COMFORTABLE.font_small / COMFORTABLE.font_body))
+        return font
+
+    def _caption_width(self) -> int:
+        return QFontMetrics(self._caption_font()).horizontalAdvance(self._caption) + COMFORTABLE.space_xs
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
+        return super().sizeHint() + QSize(self._caption_width(), 0)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt API
+        return self.sizeHint()
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        painter = QStylePainter(self)
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)
+        area = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
+                                           QStyle.SubControl.SC_ComboBoxEditField, self)
+        painter.save()
+        painter.setFont(self._caption_font())
+        painter.setPen(option.palette.color(QPalette.ColorRole.PlaceholderText))
+        painter.drawText(area, Qt.AlignLeft | Qt.AlignVCenter | Qt.TextSingleLine, self._caption)
+        painter.restore()
+        option.rect.adjust(self._caption_width(), 0, 0, 0)
+        painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
+
+
+class _TemplateComboBox(QComboBox):
+    """Keep template values in the model and management commands in the popup."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._dismiss_on_release = False
+        self._menu = QMenu(self)
+        self._menu.setObjectName("templatePopup")
+        self._menu.installEventFilter(self)
+        self._menu.aboutToHide.connect(super().hidePopup)
+        self._menu.triggered.connect(self._choose_template)
+
+    def showPopup(self) -> None:  # noqa: N802 - Qt API
+        menu = self._menu
+        self._dismiss_on_release = False
+        # PySide invalidates even shared QAction wrappers when QMenu.clear() sees them.
+        for command in self.actions():
+            menu.removeAction(command)
+        menu.clear()
+        current = None
+        for row in range(self.count()):
+            choice = menu.addAction(self.itemText(row).replace("&", "&&"))
+            choice.setData(self.itemData(row))
+            choice.setCheckable(True)
+            if row == self.currentIndex():
+                choice.setChecked(True)
+                current = choice
+        menu.addSeparator()
+        menu.addActions(self.actions())
+        menu.setMinimumWidth(self.width())
+        top = self.mapToGlobal(QPoint())
+        pos = top + QPoint(0, self.height())
+        bounds = self.screen().availableGeometry()
+        menu.setMaximumHeight(bounds.height())
+        height = menu.sizeHint().height()
+        below = bounds.bottom() + 1 - pos.y()
+        if height > below and top.y() - bounds.top() > below:
+            pos.setY(max(bounds.top(), top.y() - height))
+        menu.popup(pos)
+        menu.setActiveAction(current)
+
+    def hidePopup(self) -> None:  # noqa: N802 - Qt API
+        if self._menu.isVisible():
+            self._menu.hide()
+        else:
+            super().hidePopup()
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
+        if watched is self._menu:
+            kind = event.type()
+            if kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):
+                self._dismiss_on_release = self.rect().contains(self.mapFromGlobal(event.globalPosition().toPoint()))
+                if self._dismiss_on_release:
+                    return True
+            elif kind == QEvent.Type.MouseButtonRelease and self._dismiss_on_release:
+                # Closing on release prevents Windows from replaying the press onto the selector.
+                self._menu.hide()
+                return True
+            elif (kind == QEvent.Type.KeyPress and event.text().strip() and event.text().isprintable()
+                  and not event.modifiers() & (Qt.AltModifier | Qt.ControlModifier | Qt.MetaModifier)):
+                # The combo's native list already implements incremental template-name search.
+                view = self.view()
+                view.keyboardSearch(event.text())
+                row = view.currentIndex().row()
+                if row >= 0:
+                    self._menu.setActiveAction(self._menu.actions()[row])
+                return True
+        return super().eventFilter(watched, event)
+
+    def _choose_template(self, action: QAction) -> None:
+        if action.isCheckable():
+            name = action.data()
+            row = self.findData(name) if name is not None else 0
+            if row >= 0:
+                self.setCurrentIndex(row)
+                self.activated.emit(row)
+                self.textActivated.emit(self.currentText())
 
 
 class _VersionComboBox(QComboBox):
@@ -119,7 +243,7 @@ class ExportBar(QWidget):
         self.setProperty("role", "panel")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         # 竖向固定：多余高度全部让给上方三栏，导出栏永远贴在底部且高度不变（PLAN 7.7 界面 2）
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         self._palette: Palette = palette_for("dark")
         self._temporary_card = TemporaryArchiveCard()
         self._estimated_size = 0
@@ -131,83 +255,53 @@ class ExportBar(QWidget):
         self._templates = self._load_templates()
         self._applying_template = False
 
-        # ---- 第一行：输出位置与格式 ----
-        self._dir_edit = QLineEdit(str(settings.value(KEY_OUTPUT_DIR, str(Path.home())) or Path.home()))
-        self._dir_edit.setClearButtonEnabled(True)
+        self._path_field = OutputPathField(str(settings.value(KEY_OUTPUT_DIR, "") or Path.home()))
+        self._dir_edit = self._path_field.directory
         self._dir_edit.textEdited.connect(self._on_dir_text_edited)
         self._dir_edit.editingFinished.connect(self._on_dir_changed)
-        self._browse_button = QToolButton()
-        self._browse_button.setProperty("variant", "ghost")
-        self._browse_button.setToolTip(tr("选择输出文件夹"))
+        self._browse_button = self._path_field.browse
         self._browse_button.clicked.connect(self._prompt_directory)
 
-        self._format_combo = QComboBox()
+        self._format_combo = _ExportOptionCombo(tr("格式"))
         for value, suffix in FORMATS:
             self._format_combo.addItem(tr("{0}（{1}）", value.upper(), suffix), value)
         self._select_data(self._format_combo, settings.value(KEY_OUTPUT_FORMAT, "zip"), "zip")
         self._format_combo.currentIndexChanged.connect(self._on_format_changed)
 
-        self._level_combo = QComboBox()
+        self._level_combo = _ExportOptionCombo(tr("压缩级别"))
         for level, label in LEVELS:
             self._level_combo.addItem(tr("{0}（{1}）", tr(label), level), level)
         self._select_data(self._level_combo, settings.value(KEY_OUTPUT_LEVEL, DEFAULT_LEVEL, int), DEFAULT_LEVEL)
         self._level_combo.currentIndexChanged.connect(self._on_level_changed)
 
         self._password_button = QToolButton()
-        self._password_button.setProperty("variant", "ghost")
+        self._password_button.setObjectName("outputPassword")
         self._password_button.setText(tr("密码…"))
         self._password_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self._password_button.setToolTip(tr("设置仅在当前会话内保存的输出密码"))
         self._password_button.clicked.connect(self._prompt_output_password)
 
-        self._template_button = QToolButton()
-        self._template_button.setProperty("variant", "ghost")
-        self._template_button.setToolTip(tr("编辑命名模板"))
-        self._template_button.clicked.connect(self.edit_template)
-
-        self._template_combo = QComboBox()
-        self._template_combo.setMinimumContentsLength(len(tr(CUSTOM_TEMPLATE_LABEL)) + 1)
+        self._template_combo = _TemplateComboBox()
+        self._template_combo.setMinimumContentsLength(len(tr(CUSTOM_TEMPLATE_LABEL)))
         self._template_combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self._template_combo.setToolTip(tr("切换命名模板"))
+        self._template_combo.setAccessibleName(tr("切换命名模板"))
+        self._template_combo.addAction(tr("另存为模板…"), self.prompt_save_template)
+        self._template_combo.addAction(tr("保存当前设置到模板"), self.save_current_to_template)
+        self._act_rename_template = self._template_combo.addAction(tr("重命名模板…"), self.prompt_rename_template)
+        self._act_delete_template = self._template_combo.addAction(tr("删除模板"), self.prompt_delete_template)
         self._template_combo.currentIndexChanged.connect(self._on_template_selected)
 
-        self._template_menu = QMenu(self)
-        self._act_save_as_template = self._template_menu.addAction(tr("另存为模板…"))
-        self._act_save_as_template.triggered.connect(self.prompt_save_template)
-        self._act_save_to_template = self._template_menu.addAction(tr("保存当前设置到模板"))
-        self._act_save_to_template.triggered.connect(self.save_current_to_template)
-        self._act_rename_template = self._template_menu.addAction(tr("重命名模板…"))
-        self._act_rename_template.triggered.connect(self.prompt_rename_template)
-        self._act_delete_template = self._template_menu.addAction(tr("删除模板"))
-        self._act_delete_template.triggered.connect(self.prompt_delete_template)
+        self._template_button = QToolButton()
+        self._template_button.setObjectName("editNamingTemplate")
+        self._template_button.setIconSize(QSize(COMFORTABLE.icon_sm, COMFORTABLE.icon_sm))
+        self._template_button.setMinimumSize(COMFORTABLE.control_height, COMFORTABLE.control_height)
+        self._template_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._template_button.setToolTip(tr("编辑命名模板"))
+        self._template_button.clicked.connect(self.edit_template)
 
-        self._template_menu_button = QToolButton()
-        self._template_menu_button.setObjectName("templateMenuButton")
-        self._template_menu_button.setProperty("variant", "ghost")
-        self._template_menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self._template_menu_button.setMenu(self._template_menu)
-        self._template_menu_button.setToolTip(tr("模板管理"))
-
-        dir_label = QLabel(tr("输出到"))
-        dir_label.setProperty("variant", "secondary")
-
-        top = QHBoxLayout()
-        top.setContentsMargins(0, 0, 0, 0)
-        top.setSpacing(6)
-        top.addWidget(dir_label)
-        top.addWidget(self._dir_edit, 1)
-        top.addWidget(self._browse_button)
-        top.addSpacing(8)
-        top.addWidget(QLabel(tr("格式")))
-        top.addWidget(self._format_combo)
-        top.addWidget(QLabel(tr("级别")))
-        top.addWidget(self._level_combo)
-        top.addWidget(self._password_button)
-        top.addWidget(self._template_button)
-
-        # ---- 第二行：命名字段与预览 ----
         self._project_edit = self._field(KEY_NAMING_PROJECT, tr("项目名"))
         self._requirement_edit = self._field(KEY_NAMING_REQUIREMENT, tr("需求名"))
         self._content_edit = self._field(KEY_NAMING_CONTENT, tr("内容标识"))
@@ -253,11 +347,6 @@ class ExportBar(QWidget):
             edit.textChanged.connect(self._update_preview)
             edit.textChanged.connect(self._on_field_changed)
 
-        self._preview_edit = QLineEdit()
-        self._preview_edit.setObjectName("outputFilename")
-        self._preview_edit.setReadOnly(True)
-        self._preview_edit.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-
         self._export_button = QPushButton(tr("导出"))
         self._export_button.setProperty("variant", "primary")
         self._export_button.setToolTip(tr("按当前结构导出为单个压缩包"))
@@ -267,30 +356,59 @@ class ExportBar(QWidget):
         self._temporary_button.setToolTip(tr("生成到会话临时目录，完成后可直接拖拽发送"))
         self._temporary_button.clicked.connect(self.request_temporary_export)
 
-        preview_label = QLabel(tr("文件名"))
-        preview_label.setProperty("variant", "secondary")
-
-        bottom = QHBoxLayout()
-        bottom.setContentsMargins(0, 0, 0, 0)
-        bottom.setSpacing(6)
+        template_controls = QHBoxLayout()
+        template_controls.setContentsMargins(0, 0, 0, 0)
+        template_controls.setSpacing(COMFORTABLE.space_xs)
         template_label = QLabel(tr("模板"))
         template_label.setProperty("variant", "secondary")
-        bottom.addWidget(template_label)
-        bottom.addWidget(self._template_combo)
-        bottom.addWidget(self._template_menu_button)
-        bottom.addSpacing(8)
+        template_label.setBuddy(self._template_combo)
+        template_controls.addWidget(self._template_combo)
+        template_controls.addWidget(self._template_button)
+        template_controls.addStretch()
+
+        fields = QHBoxLayout()
+        fields.setContentsMargins(0, 0, 0, 0)
+        fields.setSpacing(COMFORTABLE.space_tight)
         for edit in (self._project_edit, self._requirement_edit, self._content_edit):
-            bottom.addWidget(edit, 1)
+            fields.addWidget(edit, 1)
         date_field = QHBoxLayout()
         date_field.setSpacing(0)
         date_field.addWidget(self._date_edit)
         date_field.addWidget(self._date_button)
-        bottom.addLayout(date_field)
-        bottom.addWidget(self._version_combo)
-        bottom.addWidget(preview_label)
-        bottom.addWidget(self._preview_edit, 4)
-        bottom.addWidget(self._temporary_button)
-        bottom.addWidget(self._export_button)
+        fields.addLayout(date_field)
+        self._version_combo.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        fields.addWidget(self._version_combo, 1)
+        naming = WrappingRow(template_controls, fields, stretch_first=False)
+        dir_label = QLabel(tr("输出到"))
+        dir_label.setProperty("variant", "secondary")
+        dir_label.setBuddy(self._dir_edit)
+        path_controls = QHBoxLayout()
+        path_controls.addWidget(self._path_field)
+        options = QHBoxLayout()
+        options.setSpacing(COMFORTABLE.space_tight)
+        options.addWidget(self._format_combo)
+        options.addWidget(self._level_combo)
+        options.addWidget(self._password_button)
+        delivery = QHBoxLayout()
+        delivery.setSpacing(COMFORTABLE.space_sm)
+        delivery.addStretch()
+        delivery.addWidget(self._temporary_button)
+        delivery.addWidget(self._export_button)
+        actions = WrappingRow(options, delivery, stretch_first=False, wrap_at_hint=True)
+        output = WrappingRow(path_controls, actions, stretch_first=True, wrap_at_hint=True)
+
+        form = QGridLayout()
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setHorizontalSpacing(COMFORTABLE.space_md)
+        form.setVerticalSpacing(COMFORTABLE.space_sm)
+        form.setColumnStretch(1, 1)
+        form.addWidget(template_label, 0, 0, Qt.AlignmentFlag.AlignTop)
+        form.addLayout(naming, 0, 1)
+        form.addWidget(dir_label, 1, 0, Qt.AlignmentFlag.AlignTop)
+        form.addLayout(output, 1, 1)
+        for label in (template_label, dir_label):
+            label.setMinimumHeight(COMFORTABLE.control_height)
+        self._template_button.setAccessibleName(self._template_button.toolTip())
 
         layout = QVBoxLayout(self)
         inset = COMFORTABLE.space_md
@@ -298,9 +416,9 @@ class ExportBar(QWidget):
         layout.setContentsMargins(inset, gap, inset, gap)
         layout.setSpacing(gap)
         layout.addWidget(self._temporary_card)
-        layout.addLayout(top)
-        layout.addLayout(bottom)
+        layout.addLayout(form)
 
+        self._dir_edit.textChanged.connect(self._update_path_text)
         self.set_palette(self._palette)
         self._refresh_template_combo()
         self._update_template_combo_width()
@@ -312,26 +430,33 @@ class ExportBar(QWidget):
         self._temporary_card.set_palette(palette)
         self._update_date_icon()
         self._browse_button.setIcon(design_icon("folder_open", 16, palette.text_secondary))
-        self._template_button.setIcon(design_icon("settings", 16, palette.text_secondary))
+        self._template_button.setIcon(settings_icon(palette.text_secondary))
         self._password_button.setIcon(design_icon("key", 16, palette.text_secondary))
-        self._template_menu_button.setIcon(design_icon("chevron_down", 16, palette.text_secondary))
 
     def changeEvent(self, event) -> None:  # noqa: N802 - Qt 命名
         super().changeEvent(event)
         if event.type() in {QEvent.Type.FontChange, QEvent.Type.StyleChange}:
-            self._update_template_combo_width()
+            # Children receive the new application font after their parent.
+            QTimer.singleShot(0, self, self._update_template_combo_width)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._update_template_combo_width()
 
     def _update_template_combo_width(self) -> None:
         """为文字、左右内边距和下拉箭头预留空间，字体缩放后也不截断。"""
         if not hasattr(self, "_template_combo"):
             return
         text_width = self._template_combo.fontMetrics().horizontalAdvance(tr(CUSTOM_TEMPLATE_LABEL))
-        self._template_combo.setMinimumWidth(text_width + 48)
+        inset_and_arrow = COMFORTABLE.space_sm + COMFORTABLE.space_xl + COMFORTABLE.space_xs
+        self._template_combo.setMinimumWidth(text_width + inset_and_arrow)
         if hasattr(self, "_content_edit"):
-            self._content_edit.setMinimumWidth(self._content_edit.fontMetrics().horizontalAdvance("SFX&VO") + 48)
+            self._content_edit.setMinimumWidth(self._content_edit.fontMetrics().horizontalAdvance("SFX&AMB")
+                                               + 2 * COMFORTABLE.space_xl)
         if hasattr(self, "_date_button"):
             self._date_edit.setFixedWidth(
                 self._date_edit.fontMetrics().horizontalAdvance("88888888") + 2 * COMFORTABLE.space_lg)
+        self._update_path_text()
 
     def fields(self) -> NamingFields:
         return NamingFields(
@@ -570,9 +695,11 @@ class ExportBar(QWidget):
 
     # ---- 内部：模板 --------------------------------------------------
     def _on_template_selected(self, index: int) -> None:
+        name = self._template_combo.itemData(index)
+        self._act_rename_template.setEnabled(name is not None)
+        self._act_delete_template.setEnabled(name is not None)
         if self._applying_template:
             return
-        name = self._template_combo.itemData(index)
         if name is None:
             self._settings.set_value(KEY_ACTIVE_TEMPLATE, "")
             return
@@ -827,20 +954,20 @@ class ExportBar(QWidget):
         )
         self.mark_temporary_archive_stale()
 
+    def _update_path_text(self) -> None:
+        self._path_field.set_target(self.target_path())
+
     def _update_preview(self) -> None:
-        name = self.output_filename()
-        self._preview_edit.setText(name)
         target = self.target_path()
+        self._path_field.set_target(target)
         pieces = [
             tr("{0} · 约 {1}", fmt.count_label(self._estimated_file_count, tr("个文件")), fmt.human_size(self._estimated_size))
         ]
-        if name and target.exists():
+        exists = target.exists()
+        if exists:
             pieces.append(tr("已存在同名文件，导出时会要求确认"))
-            self._preview_edit.setProperty("variant", "warning")
-        else:
-            self._preview_edit.setProperty("variant", "")
-        self._repolish(self._preview_edit)
-        self._preview_edit.setToolTip(str(target) + ("\n" + " · ".join(pieces) if pieces else ""))
+        self._path_field.set_conflict(exists)
+        self._path_field.setToolTip(str(target) + "\n" + " · ".join(pieces))
 
     def request_export(self) -> None:
         """校验当前输入并发起导出；菜单 / 快捷键也走这里。"""
@@ -858,6 +985,7 @@ class ExportBar(QWidget):
             QMessageBox.warning(self, tr("输出目录不可用"), tr("无法创建输出文件夹：\n{0}", exc))
             return
         self.export_requested.emit(self.build_options())
+        self._update_preview()
 
     def request_temporary_export(self) -> None:
         """临时导出只校验内容，不读取或创建普通输出目录。"""
@@ -866,9 +994,3 @@ class ExportBar(QWidget):
             QMessageBox.information(self, tr("还不能生成"), tr("目标结构还是空的，先从源包拖入要交付的内容。"))
             return
         self.temporary_export_requested.emit()
-
-    @staticmethod
-    def _repolish(widget: QWidget) -> None:
-        style = widget.style()
-        style.unpolish(widget)
-        style.polish(widget)

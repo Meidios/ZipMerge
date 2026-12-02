@@ -16,12 +16,14 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QMessageBox,
+    QSizePolicy,
     QToolBar,
     QVBoxLayout,
     QWidget,
 )
 
 from zipmerge.i18n import tr
+from .design.widgets import EmptyState
 from ..core import MergeSession, NodeKind, ResolveStrategy, TargetNode, build_target_drag_root, top_level_nodes
 from ..engine import ArchiveError, extract_entries
 from ..util.paths import safe_relative_path
@@ -39,7 +41,7 @@ class TargetTreeView(DirectorySelectionTree):
     paste_requested = Signal()
 
     def keyPressEvent(self, event):
-        if event.matches(QKeySequence.StandardKey.Paste):
+        if self.matches_binding(event, "paste", QKeySequence.StandardKey.Paste):
             self._all_next = False
             event.accept()
             self.paste_requested.emit()
@@ -106,6 +108,7 @@ class TargetPanel(QWidget):
 
         title = QLabel(tr("目标结构"))
         title.setProperty("variant", "subtitle")
+        title.setWordWrap(True)
         self._stats = QLabel("")
         self._stats.setProperty("variant", "secondary")
         self._selection_stats = QLabel(tr("已选 {0} 项", 0))
@@ -129,7 +132,7 @@ class TargetPanel(QWidget):
         self.view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         # 单选即改名会挡住双击打开，改名只保留 F2 / 右键菜单
-        self.view.setEditTriggers(QAbstractItemView.EditTrigger.EditKeyPressed)
+        self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.view.setUniformRowHeights(True)
         self.view.setAlternatingRowColors(False)
         self.view.setDropIndicatorShown(True)
@@ -140,13 +143,7 @@ class TargetPanel(QWidget):
         self.view.header().setStretchLastSection(True)
         self.view.doubleClicked.connect(self._on_double_clicked)
 
-        self._empty_hint = QLabel(tr("把源包里的文件拖到这里，开始整理目标结构"))
-        self._empty_hint.setProperty("variant", "disabled")
-        self._empty_hint.setProperty("role", "empty")
-        self._empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._empty_hint.setWordWrap(True)
-        # 空态提示浮在视图之上，但不能吃掉拖放事件，否则空的时候就没法往里拖东西
-        self._empty_hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._empty_hint = EmptyState("folder_open", tr("把源包里的文件拖到这里，开始整理目标结构"))
 
         layout = QVBoxLayout(self)
         inset = COMFORTABLE.space_md
@@ -165,6 +162,10 @@ class TargetPanel(QWidget):
         self.batch_action.setIcon(design_icon("rename", 16, self._palette.text_secondary))
         # Qt moves actions into its overflow menu when a saved pane is narrow.
         actions = QToolBar(self)
+        actions.setObjectName("targetActions")
+        self._header_actions = actions
+        self._heading = title
+        actions.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         actions.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         actions.addAction(self.batch_action)
         self.batch_button = actions.widgetForAction(self.batch_action)
@@ -212,9 +213,21 @@ class TargetPanel(QWidget):
     def set_palette(self, palette: Palette) -> None:
         self._palette = palette
         self.batch_action.setIcon(design_icon("rename", 16, palette.text_secondary))
+        self.cleanup_action.setIcon(design_icon("broom", 16, palette.text_secondary))
         self.view.selection_accent = QColor(palette.accent)
         self.model.set_palette(palette)
         self.view.viewport().update()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        toolbar = self._header_actions
+        metrics = toolbar.fontMetrics()
+        labels = sum(metrics.horizontalAdvance(action.text()) for action in toolbar.actions())
+        available = self.contentsRect().width() - self._heading.fontMetrics().horizontalAdvance(self._heading.text())
+        wide = available >= labels + 2 * toolbar.iconSize().width() + COMFORTABLE.space_lg * 4
+        style = Qt.ToolButtonStyle.ToolButtonTextBesideIcon if wide else Qt.ToolButtonStyle.ToolButtonIconOnly
+        if toolbar.toolButtonStyle() != style:
+            toolbar.setToolButtonStyle(style)
 
     def refresh(self) -> None:
         # 统计与空态用当前树直接算，模型重建延后一个事件循环（见 TargetTreeModel.request_refresh）

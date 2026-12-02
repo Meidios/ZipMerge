@@ -7,10 +7,17 @@ import tempfile
 import unittest
 from dataclasses import fields
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QHoverEvent, QTextLayout  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QApplication, QCheckBox, QComboBox, QLabel, QLineEdit, QMenu, QPushButton,
+    QTabBar, QToolButton, QVBoxLayout, QWidget,
+)
 
 from zipmerge.ui.design import (  # noqa: E402
     COMPACT,
@@ -34,6 +41,9 @@ from zipmerge.ui.design import (  # noqa: E402
     token_map,
 )
 from zipmerge.ui.design.qss import GLYPH_TOKENS  # noqa: E402
+from zipmerge.ui.design.fonts import tabular_font, ui_font  # noqa: E402
+from zipmerge.ui.design.pointer_light import PointerLights  # noqa: E402
+from zipmerge.ui.design.settings_navigation import SettingsNavigation  # noqa: E402
 from zipmerge.ui.design.tokens import (  # noqa: E402
     Metrics,
     Palette,
@@ -52,6 +62,263 @@ _app: QApplication | None = None
 def setUpModule() -> None:  # noqa: N802 - unittest 约定
     global _app
     _app = QApplication.instance() or QApplication([])
+
+
+class TypographyTests(unittest.TestCase):
+    def test_ui_resolves_both_scripts_at_all_four_weights(self):
+        for weight in (400, 500, 600, 700):
+            font = ui_font(14, QFont.Weight(weight))
+            for text, family in (("ZipMerge 123", "Inter"), ("文件设置", "Noto Sans SC")):
+                with self.subTest(weight=weight, text=text):
+                    layout = QTextLayout(text, font)
+                    layout.beginLayout()
+                    layout.createLine().setLineWidth(400)
+                    layout.endLayout()
+                    faces = [run.rawFont() for run in layout.glyphRuns()]
+                    self.assertTrue(faces)
+                    self.assertEqual({face.familyName() for face in faces}, {family})
+                    self.assertEqual({int(face.weight()) for face in faces}, {weight})
+
+    def test_live_digits_keep_equal_advances(self):
+        font = tabular_font(ui_font(14))
+        self.assertEqual(font.featureValue(QFont.Tag("tnum")), 1)
+        metrics = QFontMetricsF(font)
+        self.assertEqual(len({metrics.horizontalAdvance(digit) for digit in "0123456789"}), 1)
+
+
+class CaptionMenuTests(unittest.TestCase):
+    def test_file_menu_face_anchor_and_compact_rows(self):
+        from PySide6.QtCore import QPoint, QSize
+        from zipmerge.ui.design.menus import CaptionMenuBar
+
+        theme = ThemeService()
+        theme.set_mode(DARK)
+        bar = CaptionMenuBar(theme, None)
+        self.addCleanup(bar.deleteLater)
+        self.addCleanup(bar.close)
+        bar.setStyleSheet(theme.stylesheet())
+        bar.setFont(ui_font(14, QFont.Weight.Medium))
+        menu = bar.add_popup("文件")
+        self.addCleanup(menu.close)
+        command = menu.addAction("设置")
+        bar.add_popup("帮助").addAction("说明")
+        bar.setGeometry(80, 80, 180, 26)
+        bar.show()
+        bar.setActiveAction(menu.menuAction())
+        _app.processEvents()
+        cell = bar.actionGeometry(menu.menuAction())
+        self.assertEqual(cell.size(), QSize(56, 26))
+        face = bar.grab().toImage()
+        self.assertEqual(face.pixelColor(10, 13).name().upper(), theme.palette().hover)
+        self.assertNotEqual(face.pixelColor(4, 13), face.pixelColor(10, 13))
+        self.assertNotEqual(face.pixelColor(52, 13), face.pixelColor(10, 13))
+        self.assertTrue(menu.isVisible())
+        self.assertEqual(menu.pos(), bar.mapToGlobal(cell.bottomLeft() + QPoint(16, 1)))
+        self.assertEqual(menu.actionGeometry(command).size(), QSize(168, 22))
+        surface = menu.grab().toImage()
+        self.assertEqual(surface.pixelColor(surface.width() - 1, surface.height() - 1).alpha(), 0)
+
+
+class KeyboardFocusCueTests(unittest.TestCase):
+    def setUp(self):
+        theme = ThemeService()
+        theme.set_mode(DARK)
+        theme.set_accent(DEFAULT_ACCENT)
+        self.colors = theme.palette()
+        self.link = QColor(self.colors.link)
+        self.window = QWidget()
+        self.addCleanup(self.window.deleteLater)
+        self.addCleanup(self.window.close)
+        self.window.setStyleSheet(theme.stylesheet())
+        layout = QVBoxLayout(self.window)
+        self.tabs = QTabBar()
+        self.tabs.addTab("Session")
+        self.edit = QLineEdit()
+        self.check = QCheckBox("Option")
+        self.nav = SettingsNavigation(theme)
+        self.nav.addItems(["First", "Second"])
+        self.gear = QToolButton()
+        self.gear.setObjectName("titleSettings")
+        self.gear.setFixedSize(COMFORTABLE.caption_button_width, COMFORTABLE.caption_button_height)
+        self.gear.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.blank = QLabel("Preview")
+        for widget in (self.tabs, self.edit, self.check, self.nav, self.gear, self.blank):
+            layout.addWidget(widget)
+        self.window.resize(320, 360)
+        self.window.show()
+        self.window.activateWindow()
+        _app.processEvents()
+
+    def click(self, widget, point=None):
+        if point is None:
+            point = widget.rect().center()
+        QTest.mouseClick(self.window.windowHandle(), Qt.MouseButton.LeftButton,
+                         pos=widget.mapTo(self.window, point))
+        _app.processEvents()
+
+    def pixel(self, widget, point):
+        image = widget.grab().toImage()
+        scale = image.devicePixelRatio()
+        return image.pixelColor(round(point.x() * scale), round(point.y() * scale))
+
+    def left_edge(self, widget, rect=None):
+        rect = widget.rect() if rect is None else rect
+        return self.pixel(widget, QPoint(rect.left(), rect.center().y()))
+
+    def test_editing_and_toggling_show_no_outer_ring_with_mouse_or_keyboard(self):
+        top = QPoint(self.check.width() // 2, 0)
+        resting_check_edge = self.pixel(self.check, top)
+        self.click(self.edit)
+        self.assertNotEqual(self.left_edge(self.edit), self.link)
+        self.click(self.blank)
+        self.assertTrue(self.edit.hasFocus())
+        QTest.keyClicks(self.edit, "abc")
+        self.assertEqual(self.edit.text(), "abc")
+        self.assertNotEqual(self.left_edge(self.edit), self.link)
+        self.assertEqual(self.pixel(self.edit, QPoint(self.edit.width() - 15, self.edit.height() // 2)), QColor(self.colors.hover))
+        self.click(self.blank)
+        self.assertTrue(self.edit.hasFocus())
+        self.assertFalse(self.edit.property("keyboardFocus"))
+        QTest.keyClick(self.edit, Qt.Key.Key_Tab)
+        self.assertTrue(self.check.hasFocus())
+        QTest.keyClick(self.check, Qt.Key.Key_Space)
+        self.assertTrue(self.check.isChecked())
+        self.assertEqual(self.pixel(self.check, top), resting_check_edge)
+        self.click(self.check, QPoint(self.check.width() - 4, self.check.height() // 2))
+        self.assertTrue(self.check.isChecked())
+        self.click(self.check, QPoint(7, self.check.height() // 2))
+        self.assertFalse(self.check.isChecked())
+        self.assertEqual(self.pixel(self.check, top), resting_check_edge)
+
+    def test_tabs_and_navigation_show_selection_without_an_outer_ring(self):
+        self.tabs.setFocus(Qt.FocusReason.TabFocusReason)
+        tab_rect = self.tabs.tabRect(0)
+        self.assertNotEqual(self.left_edge(self.tabs, tab_rect), self.link)
+        self.assertEqual(self.pixel(self.tabs, QPoint(tab_rect.center().x(), tab_rect.bottom())), QColor(self.colors.accent))
+        self.click(self.edit)
+        self.assertNotEqual(self.left_edge(self.tabs, tab_rect), self.link)
+        self.assertEqual(self.tabs.currentIndex(), 0)
+        row = self.nav.visualItemRect(self.nav.item(0))
+        self.click(self.nav.viewport(), row.center())
+        self.assertNotEqual(self.left_edge(self.nav.viewport(), row), self.link)
+        self.assertEqual(self.pixel(self.nav.viewport(), QPoint(row.right() - 12, row.center().y())), QColor(self.colors.border_subtle))
+        self.click(self.blank)
+        self.assertTrue(self.nav.item(0).isSelected())
+        self.assertNotEqual(self.left_edge(self.nav.viewport(), row), self.link)
+        self.click(self.nav.viewport(), row.center())
+        self.assertNotEqual(self.left_edge(self.nav.viewport(), row), self.link)
+        empty = self.nav.viewport().rect().bottomLeft() + QPoint(8, -8)
+        self.assertFalse(self.nav.indexAt(empty).isValid())
+        self.click(self.nav.viewport(), empty)
+        self.assertNotEqual(self.left_edge(self.nav.viewport(), row), self.link)
+        QTest.keyClick(self.nav, Qt.Key.Key_Down)
+        row = self.nav.visualItemRect(self.nav.currentItem())
+        self.assertEqual(self.nav.currentRow(), 1)
+        self.assertNotEqual(self.left_edge(self.nav.viewport(), row), self.link)
+        self.assertEqual(self.pixel(self.nav.viewport(), QPoint(row.right() - 12, row.center().y())), QColor(self.colors.border_strong))
+        self.click(self.edit)
+        self.assertTrue(self.nav.currentItem().isSelected())
+        self.assertNotEqual(self.left_edge(self.nav.viewport(), row), self.link)
+
+    def test_settings_gear_has_a_neutral_keyboard_face_and_can_still_be_activated(self):
+        activations = []
+        self.gear.clicked.connect(lambda: activations.append(True))
+        self.gear.setFocus(Qt.FocusReason.TabFocusReason)
+        center = QPoint(self.gear.width() - 8, self.gear.height() // 2)
+        self.assertEqual(self.pixel(self.gear, center), QColor(self.colors.border_subtle))
+        self.assertNotEqual(self.pixel(self.gear, QPoint(center.x() - 6, 2)), self.link)
+        QTest.keyClick(self.gear, Qt.Key.Key_Space)
+        self.click(self.gear, center)
+        self.assertEqual(activations, [True, True])
+        self.assertFalse(self.gear.property("keyboardFocus"))
+
+
+class PointerLightTests(unittest.TestCase):
+    def setUp(self):
+        self.window = QWidget()
+        self.window.resize(360, 140)
+        self.theme = ThemeService()
+        self.theme.set_mode(DARK)
+        self.window.setStyleSheet(self.theme.stylesheet())
+        self.button = QPushButton(self.window)
+        self.button.setCheckable(True)
+        self.button.setGeometry(30, 35, 100, 36)
+        self.combo = QComboBox(self.window)
+        self.combo.addItems(("One", "Two"))
+        self.combo.setGeometry(140, 35, 110, 36)
+        self.window.show()
+        self.window.activateWindow()
+        _app.processEvents()
+        self.addCleanup(self.window.deleteLater)
+        self.addCleanup(self.window.close)
+        self.lights = _app.findChild(PointerLights)
+        self.contrast = self.enterContext(patch.object(self.lights.accessibility, "contrastPreference",
+                                                       return_value=Qt.ContrastPreference.NoPreference))
+        self.motion = self.enterContext(patch("zipmerge.ui.design.pointer_light.animations_enabled", return_value=True))
+
+    def hover_gap(self):
+        pos = QPoint(135, 53)
+        _app.sendEvent(self.window, QHoverEvent(QEvent.Type.HoverEnter, pos, self.window.mapToGlobal(pos), pos))
+
+    def finish_animation(self):
+        for light in tuple(self.lights.active.values()):
+            light.animation.setCurrentTime(light.animation.duration())
+
+    def pixels(self):
+        image = self.window.grab().toImage()
+        scale = image.devicePixelRatio()
+        return [image.pixelColor(round(x * scale), round(53 * scale)).red() for x in (35, 105, 125, 135, 145, 245)]
+
+    def test_nearby_faces_share_one_clipped_gradient_in_each_theme(self):
+        for mode, sign in ((DARK, 1), (LIGHT, -1)):
+            with self.subTest(mode=mode):
+                self.theme.set_mode(mode)
+                self.window.setStyleSheet(self.theme.stylesheet())
+                self.lights.clear()
+                baseline = self.pixels()
+                self.hover_gap()
+                self.finish_animation()
+                delta = [(now - before) * sign for now, before in zip(self.pixels(), baseline)]
+                self.assertEqual([delta[i] for i in (0, 3, 5)], [0, 0, 0])
+                self.assertGreater(delta[2], delta[1])
+                self.assertGreater(delta[1], 0)
+                self.assertAlmostEqual(delta[2], delta[4], delta=3)
+                self.assertIs(self.window.childAt(125, 53), self.button)
+                self.assertIs(self.window.childAt(145, 53), self.combo)
+                _app.sendEvent(self.window, QEvent(QEvent.Type.HoverLeave))
+                self.finish_animation()
+                self.assertEqual(self.pixels(), baseline)
+
+    def test_disabled_hidden_popup_and_accessibility_states_clear_the_light(self):
+        self.hover_gap()
+        self.finish_animation()
+        self.button.setEnabled(False)
+        self.assertNotIn(self.button, self.lights.active)
+        self.combo.hide()
+        self.combo.show()
+        self.assertNotIn(self.combo, self.lights.active)
+        self.button.setEnabled(True)
+        self.hover_gap()
+        self.assertIn(self.button, self.lights.active)
+        menu = QMenu(self.window)
+        menu.addAction("Option")
+        menu.popup(self.window.mapToGlobal(QPoint(135, 60)))
+        self.addCleanup(menu.close)
+        self.hover_gap()
+        self.assertFalse(self.lights.active)
+        menu.close()
+        self.motion.return_value = False
+        self.hover_gap()
+        self.assertFalse(self.lights.active)
+        self.motion.return_value = True
+        self.contrast.return_value = Qt.ContrastPreference.HighContrast
+        self.hover_gap()
+        self.assertFalse(self.lights.active)
+        self.contrast.return_value = Qt.ContrastPreference.NoPreference
+        self.hover_gap()
+        QTest.mouseClick(self.button, Qt.MouseButton.LeftButton)
+        self.assertTrue(self.button.isChecked())
+        self.assertFalse(self.lights.active)
 
 
 class ColorMathTests(unittest.TestCase):
@@ -219,7 +486,7 @@ class QssTests(unittest.TestCase):
     def test_visual_hierarchy_and_state_rules_are_present(self) -> None:
         palette = palette_for(DARK)
         stylesheet = build_qss(palette, COMFORTABLE)
-        self.assertIn("QAbstractItemView:focus", stylesheet)
+        self.assertIn('QListWidget#settingsNavigation {', stylesheet)
         self.assertIn("background-color: transparent", stylesheet)
         self.assertIn("border: 1px solid transparent", stylesheet)
         self.assertIn("alternate-background-color: #202022", stylesheet)
@@ -232,9 +499,19 @@ class QssTests(unittest.TestCase):
         self.assertIn('QWidget#temporaryArchiveCard[state="missing"]', stylesheet)
         self.assertIn("QToolBar {", stylesheet)
         self.assertIn("background-color: #1B1B1D", stylesheet)
-        self.assertIn("QMenuBar { background-color: #1B1B1D", stylesheet)
-        self.assertIn("QStatusBar { background-color: #1B1B1D", stylesheet)
+        self.assertIn("QWidget#captionRow { background: #1B1B1D", stylesheet)
+        self.assertIn("QStatusBar#sessionStatus { background: transparent", stylesheet)
         self.assertIn("QGroupBox {\n    background-color: #202022", stylesheet)
+
+    def test_framenote_fill_and_readable_links_survive_accent_overrides(self) -> None:
+        for mode in MODES:
+            for color in (DEFAULT_ACCENT, "#000000", "#FFFFFF", "#0078D4", "#F5C54A"):
+                palette = palette_for(mode, color)
+                self.assertEqual(palette.accent_fill, color)
+                for surface in (palette.card, palette.chrome, palette.layer, palette.canvas,
+                                palette.base, palette.hover, palette.pressed):
+                    self.assertGreaterEqual(ColorMathTests.contrast_ratio(palette.link, surface), 4.5)
+                self.assertGreaterEqual(ColorMathTests.contrast_ratio(palette.on_accent, palette.accent_fill), 4.5)
 
     def test_missing_token_raises(self) -> None:
         with self.assertRaises(KeyError):

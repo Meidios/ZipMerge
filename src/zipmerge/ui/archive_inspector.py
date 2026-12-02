@@ -15,6 +15,7 @@ from ..core.imports import build_entry_subtree
 from . import fmt
 from .design import icon as design_icon
 from .design.tokens import Palette
+from .design.widgets import ParagraphLabel
 from .archive_loader import ArchiveImportWorker
 
 
@@ -30,9 +31,7 @@ class ArchiveInspector(QDialog):
         self._archive_path = path
         self._closing_result: int | None = None
         self._summary = QLabel(tr("正在读取压缩包目录…"))
-        self._path_label = QLabel(str(path))
-        self._path_label.setWordWrap(True)
-        self._path_label.setProperty("variant", "secondary")
+        self._path_label = ParagraphLabel(str(path))
         self.view = QTreeView()
         self.model = QStandardItemModel(self)
         self.model.setHorizontalHeaderLabels([tr("名称"), tr("类型"), tr("大小")])

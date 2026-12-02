@@ -42,7 +42,7 @@ Bandizip / 7-Zip / WinRAR 均以「单个压缩包」为中心组织交互，多
 | 外观主题 | 跟随系统，可强制深色 / 浅色 |
 | 强调色 | 跟随系统强调色，可手动覆盖 |
 | 图标 | Microsoft Fluent UI System Icons（MIT），字形渲染 |
-| 字体 | 内置 Noto Sans SC（OFL，可商用可分发） |
+| 字体 | 内置 FrameNote 同版 Inter 与可变 Noto Sans SC，均按 OFL 分发 |
 | 窗口边框 | 原生标题栏 + DWM 圆角与 Mica |
 | 主布局 | 三栏并排 / 两栏 + 底部预览，可切换并记忆 |
 | 音频预览 | 格式 / 声道 / 采样率 / 位深信息 + 分声道波形 + 播放头 |
@@ -153,13 +153,15 @@ Bandizip / 7-Zip / WinRAR 均以「单个压缩包」为中心组织交互，多
 | `danger` / `warning` / `success` | 语义色 | 语义色 |
 | `source.badge` | 来源包角标色 | 来源包角标色 |
 
-强调色继续跟随系统或用户手动覆盖；主题渲染时保留原始设置值，并派生出与最亮常用表面至少达到 3:1 的显示色，深色主题中过暗则向白色混合、浅色主题中过亮则向黑色混合。叠加在显示强调色上的文字按 WCAG sRGB 相对亮度计算，白字达到 4.5:1 时优先白字，否则自动切换为黑字。
+强调色继承系统或手选值。无法读取系统色时采用 FrameNote 浅蓝 `#A8DDFD`。实心按钮使用原色，文字按底色选择黑或白。主题分别派生状态边界色与链接色，常规链接对实际底色的对比度至少达到 4.5:1。
 
-深色主题采用专业音频工作台式的中性灰层级：窗口使用 `bg.base`，菜单栏、工具栏与状态栏使用 `bg.chrome`，工作面板与设置分组使用 `bg.layer`，输入与抬升卡片使用 `bg.card`。树视图、空状态与普通预览舞台透明地落在面板表面；图片、视频和波形等内容进入独立的 `bg.canvas` 深层画布。Panel headings use primary text. Selection, keyboard focus, the playhead and the primary export action use the configured accent. Waveforms have a separate steel-blue data color; archive origins use a small color swatch beside secondary text.
+鼠标点击与键盘定位共用 Qt 的焦点和操作热区。键盘导航时，按钮、输入框和当前设置项通过底色提示焦点，复选框与单选框通过自身的小指示器提示焦点。控件外侧不绘制焦点框。活动会话的下划线、文件的选中高亮、设置的勾选和鼠标跟随高光分别反映各自状态。
+
+FrameNote 的明暗层级覆盖主窗口、设置、菜单和独立右键任务。标题与工具栏使用 `bg.chrome`，工作面板与设置卡片使用 `bg.layer`，输入与设置导航使用 `bg.card`。预览舞台与设置正文使用 `bg.canvas`。树视图使用面板底色，来源标记和波形保留各自的数据色。任务百分比显示在进度条旁，准备阶段保留进行中提示。
 
 **其他令牌**
 
-- 圆角：控件 5px，面板与卡片 6px，窗口圆角由 DWM 提供；
+- 紧凑高亮、输入与按钮、卡片、设置分栏的圆角依次为 5、7、9、12 个逻辑像素。窗口圆角由 DWM 提供。
 - 间距阶梯：4 / 8 / 12 / 16 / 24；
 - 字号阶梯：12 / 14（正文）/ 17（小标题）/ 20（标题）；
 - 信息密度：舒适行高 32px，紧凑行高 28px（同步调整图标尺寸与内边距）。
@@ -168,7 +170,9 @@ Bandizip / 7-Zip / WinRAR 均以「单个压缩包」为中心组织交互，多
 
 ### 6.2 图标
 
-内置 Microsoft Fluent UI System Icons（MIT，9708 个图标）的 `FluentSystemIcons-Regular.ttf` + JSON 码点表，走字形渲染。
+内置 Microsoft Fluent UI System Icons（MIT）的图标字体与码点表。标题栏齿轮使用 FrameNote 随附的 Fluent Settings 16 Regular SVG，以 14×14 显示，热区为 46×30。两者共用 Fluent 的 MIT 许可。
+
+标题栏的撤销与重做使用 FrameNote 对应的 Lucide 矢量路径，18×18 图标位于 40×26 热区。
 
 - 优点：字形图标可被 QSS `color` 直接染色，主题与选中态零成本适配；
 - 映射示例：压缩包 `folder_zip` / `archive_multiple`、音频 `music_note`、图片 `image`、文本 `document`、功能位 `add` / `delete` / `save` / `export` / `import` / `filter` / `search` / `arrow_sync` / `checkmark` / `warning`；
@@ -179,7 +183,9 @@ Bandizip / 7-Zip / WinRAR 均以「单个压缩包」为中心组织交互，多
 
 ### 6.3 字体
 
-- 界面字体：安装包内置 Noto Sans SC 变体（OFL，可商用可分发，约 10 MB），经 `QFontDatabase.addApplicationFont` 注册，保证任何机器字形一致；
+- 字体文件与 FrameNote 0.9.6 相同。Inter 使用 Regular、Medium、SemiBold、Bold 四个原始文件，中文使用带 100–900 字重轴的 Noto Sans SC。两套字体与 OFL 许可的来源和 SHA-256 固定于 `config/sources.json`。
+- 默认正文 14，说明 13，提示及紧凑标注 12。标题栏菜单为 14 Medium，菜单选项为 14 Regular。列表标题为 17 SemiBold，设置窗口标题 19 SemiBold，更新记录 18 SemiBold，关于页产品名 20 SemiBold。辅助说明行高 21，帮助与更新记录正文行高 23；字号设置和显示缩放同步作用于文字。
+- 音视频时间码、波形刻度、进度和解压统计使用 Inter 的 OpenType `tnum` 等宽数字特性。
 - 文本 / 代码预览：Cascadia Mono → Consolas 回退。
 
 ### 6.4 主题
@@ -191,11 +197,12 @@ Bandizip / 7-Zip / WinRAR 均以「单个压缩包」为中心组织交互，多
 
 ### 6.5 窗口
 
-- 保留系统标题栏，用 ctypes 调 `DwmSetWindowAttribute` 开启圆角（`DWMWA_WINDOW_CORNER_PREFERENCE`）与 Mica 背景（`DWMWA_SYSTEMBACKDROP_TYPE`）；
+- Windows 主窗口将菜单延伸进标题区。左侧保留系统菜单入口和四个主菜单，右侧齿轮紧邻原生窗口按钮。DWM 负责窗口按钮、圆角与 Mica，Qt 负责菜单和齿轮。平台无法提供桌面合成时使用标准窗口框架。
+- 打开或关闭设置后，主窗口标题栏仍可拖动，最小化、最大化、还原、关闭由 Windows 执行。设置窗口也支持标题栏拖动和原生关闭键。
 - 调用失败或系统不支持时静默降级为纯色背景；
 - 贴靠布局、最大化、多屏、DPI 缩放全部交给系统处理。
 - 正常关闭时通过 QSettings 保存窗口位置、大小及最大化状态，下次在首个工作区创建后恢复；显示器或 DPI 变化时由 Qt 将窗口约束回当前可见区域，损坏的几何配置回退默认 `1180 × 720`。
-- 标题栏与任务栏图标由 `QApplication.setWindowIcon` 与 `MainWindow` 统一从 `assets/icons/ZipMerge.ico` 设置：源码运行时 exe 是 python.exe，不设就只会显示 Python 的图标。
+- 任务栏和 Windows 窗口切换器使用 `assets/icons/ZipMerge.ico`，由 `QApplication.setWindowIcon` 与 `MainWindow` 统一设置。自绘标题栏从「文件」菜单直接起排。
 
 ### 6.6 布局
 
@@ -206,9 +213,11 @@ Bandizip / 7-Zip / WinRAR 均以「单个压缩包」为中心组织交互，多
 
 分割条可拖拽、面板可单独折叠；两套布局的外层比例、「两栏 + 底部预览」中的源包/目标内层比例及源包/预览面板显隐状态均持久化。隐藏面板时保留隐藏前的非零比例，重新显示后恢复原布局。
 
-主工具栏右端只放一个「切换布局」按钮，在上述两套完整预设之间循环切换；源包 / 预览面板的单独折叠入口只放在「视图」菜单，不占用主工具栏。
+标题栏从左侧的「文件」「编辑」「视图」「帮助」起排，后接撤销与重做。中文菜单保留 Alt+F/E/V/H，平时只显示菜单名。设置齿轮紧邻 Windows 窗口按钮。其下的主工具栏高 58，两侧留白 18，右端的「切换布局」在两套预设间切换。单独折叠源包或预览面板仍通过「视图」菜单。
 
-**导出栏**：固定高度并永远贴底（`SizePolicy.Fixed`，高度上限随字体 / 密度重算）；三栏并排时由三个面板吸收全部多余高度，随窗口纵向自动扩展。普通「导出」旁提供「生成临时包」；成功后在导出栏最上方显示文件名、大小与拖拽提示组成的文件卡片。
+主菜单标题的命中区最小宽 56，高亮向左、右分别内缩 5、9，默认双字标题的高亮为 42 × 26。「文件」的标签和弹层另向右微调 4。弹层从标题下缘向右偏移 12，遇屏幕边缘时平移或翻转。菜单面层使用卡片底色、1 像素边框、9 像素圆角和 4 像素内边距。命令行最小 168 × 22，左侧预留 20 显示勾选，快捷键用次要文字色靠右对齐，与命令至少相隔 8。字号放大或文字较长时菜单按内容增长。
+
+每个会话底部的导出表单在宽窗口中分为两行。上排从左到右为模板选择、命名齿轮、项目名、需求名、内容标识、日期和版本。下排从左到右为完整输出路径、格式、压缩级别、密码、生成临时包和导出。输出目录可编辑，浏览按钮位于路径框右端。生成的文件名连同扩展名以主题强调文字色显示。路径较长时优先显示文件名，悬停可查看完整路径，右键可复制完整路径。重名时路径框显示警示边框和提示。窄窗口按组换行。临时包生成后仍在表单内显示可拖出的文件卡片。
 
 Temporary delivery diagnostics retain the latest 512 events in memory for the current process. Help exports a JSON report on request, including metadata, a one-byte read outcome, native error codes, cleanup requests and Qt drag results. Paths are represented by per-run pseudonymous identifiers. No archive contents, filenames, passwords or recipient process details are exported. A successful read only describes this process at the time of the probe.
 
@@ -218,7 +227,7 @@ Preview volume (0.1.19): one percentage shared by audio and video across workspa
 
 Tree shortcuts (0.1.20): Ctrl+A on a file selects its siblings; on a directory it selects its immediate children. A second press selects the whole current tree, including collapsed rows. Selection stays within the active tab and pane; the source list is flat. Ctrl+C in the target tree places complete ordinary file URLs and a copy effect on the system clipboard, using a fresh materialized snapshot with current target names. Explicitly selected descendants of a selected parent are not duplicated. Keep external snapshots outside session directories so closing a tab does not break paste; remove copies older than seven days on a later successful copy. Failure or cancellation leaves the clipboard unchanged. Copy on the source list publishes original archive paths. Target-to-target copy/paste and internal cut/move remain available.
 
-**会话标签栏**：不使用 `QTabWidget.documentMode`——它把标签栏与内容压进同一行高度，pane 的顶边线会压住标签；标签保持 1px 下分隔线，选中标签用 2px 强调色下边框，标签与工具栏之间留出上边距。
+只有一个会话时整行标签收起，工作区直接接在主工具栏下。源包、文件夹和文件计数及临时操作提示显示在工具栏右侧的空白处。打开第二个会话时，计数和提示回到标签行右侧。首个标签与工作面板的 8 像素左边距对齐，关闭图标向内收，保留 32 个逻辑像素宽的点击区，当前标签由 2px 强调色下边线标记。
 
 **视觉层次**：工作区外沿、面板之间及面板与导出栏之间统一保留 8px 沟槽；面板使用 1px 边框，列表 / 树视图透明落在面板表面并用行分隔线组织内容，媒体预览使用独立深层画布；列表与面板不加阴影。
 
@@ -232,6 +241,7 @@ Selected target rows use a solid token-derived background in ancestor indentatio
 - 标签切换 150ms 淡入；
 - 拖拽插入指示线 120ms；
 - 提示条滑入 200ms。
+- 主工具栏、面板和对话框中的按钮及下拉选择器共用组内的鼠标位置。光斑从指针中心的 17% 正文色渐变到 64 个逻辑像素外的透明色，只绘在控件边框以内。相邻按钮可以同时接到光斑，进入和离开各用 140ms。按下、开始拖动、弹出菜单或窗口失焦时收起。禁用控件和标题栏的窗口级按钮沿用静态反馈。系统关闭动画或开启高对比度时停用光效。
 
 启动时用 `SystemParametersInfo(SPI_GETCLIENTAREAANIMATION)` 读取系统「在 Windows 中显示动画」设置，若关闭则跳过全部动效。
 
@@ -363,13 +373,15 @@ Generation cleanup compares canonical resolved paths on both sides, so Windows 8
 
 **模板库**：命名模板 + 五个命名字段可另存为模板、切换、重命名、删除，或把当前设置写回所选模板；模板只含命名相关字段，不含格式 / 级别 / 输出目录。
 
-模板选择框按字体度量保留可完整显示 `（自定义）` 的最小宽度；模板管理按钮隐藏 Qt 原生菜单指示器，只显示一枚 Fluent 下箭头。
+模板选择框按字体度量为 `（自定义）` 预留完整宽度。下拉菜单先列出自定义和已保存的模板，并勾选当前项。分隔线下依次为「另存为模板…」「保存当前设置到模板」「重命名模板…」「删除模板」。后两项在选中已保存的模板时可用。紧邻选择框右侧的齿轮打开「编辑命名模板」，用于调整导出文件名的字段组合。
 
 Storage: `export/templates` retains the naming fields, date mode (today/off), and version mode (preset/none/custom) and value. The current scalar settings use the same modes. Templates never store a literal date; legacy fixed dates resolve to today.
 
-### 7.8 设置页（五组，全部由程序内统一管理）
+### 7.8 设置页
 
-左侧导航依次显示系统集成、临时目录、常规、预览和密码，每项使用 Fluent 图标和横排文字。打开设置时默认选中系统集成。点击分组或在侧栏按上下方向键切换右侧内容，长页面可独立滚动。切换分组保留正在编辑的设置，确定和取消按钮固定在右下方。
+设置窗口使用 Windows 原生关闭键。左侧依次为系统集成、临时目录、常规、预览、密码、快捷键、使用说明、更新、问题反馈和关于。齿轮默认打开系统集成，「帮助」菜单可直达相应页面。鼠标或方向键可切换分组。各页保留滚动位置和正在编辑的设置，右下角固定「取消」「保存」。
+
+设置侧栏参照 FrameNote 0.9.6。默认宽 160，图标为 17 × 17 的 Lucide 线性矢量，距选项左侧 13，与文字相距 10。正文用 14 Regular，标题用 19 SemiBold，拉丁与中文分别使用 Inter 和 Noto Sans SC。默认字号、舒适密度下每项高 41，选中底色高 37，相邻底色之间留 4。紧凑密度收紧内边距，字号放大时按文字高度增加行高。
 
 **系统集成**
 
@@ -400,6 +412,18 @@ Storage: `export/templates` retains the naming fields, date mode (today/off), an
 
 - 是否在本会话内记住输入的密码（默认关）。
 - Both normal import and Extract Here request a password when listing fails due to encryption **or** a successful listing contains encrypted members. The cancellable import worker tests a small encrypted member with bundled 7-Zip before accepting a password; listing public filenames alone is insufficient. Wrong passwords can be retried, cancellation is silent, and verified per-source passwords remain in session memory for extraction, preview, drag materialization and export. The optional remember setting controls prefilling the next prompt, never disk persistence. The read-only temporary archive inspector continues to list only, without adding a decryption test.
+
+**快捷键与使用说明**
+
+- 快捷键按任务分组，可搜索操作名或直接录入按键查找。点击操作行可增加、替换、移除键盘或鼠标组合。冲突时显示已占用该键位的操作。每组和整页都有恢复默认值入口。
+- 编辑面板内的「确定」暂存键位。设置窗口的「保存」使键位应用到现有和新建会话，「取消」或关闭窗口会丢弃草稿。
+- 使用说明从一个 SFX／VO 交付示例开始，依次介绍添加素材、整理、预览和导出。操作提示使用当前键位草稿，保存后与工作区同步。
+
+**更新、问题反馈与关于**
+
+- 更新页可手动检查 GitHub Releases，显示当前版本、检查结果和可用新版。启动检查开关随全局保存生效。内置更新记录可离线切换版本，默认选择当前版本，缺少时选最新记录；切换后正文回到顶部。短窗口改用整页滚动。
+- 反馈页打开 ZipMerge 的 GitHub Issues。可将本次运行的临时包诊断记录保存为本机 JSON 文件，打开日志目录并自行选择是否随反馈提交。
+- 关于页展示正式应用图标、用途、当前版本、Windows x64 平台及作者 MEI，并提供 GitHub 项目主页入口。
 
 ---
 
@@ -507,7 +531,7 @@ ZipMerge/
   config/
     sources.json           # 外部资产下载地址与校验哈希
   tools/
-    fetch_vendor.py        # 下载 7-Zip / 图标字体 / Noto Sans SC 并校验
+    fetch_vendor.py        # 下载并校验 7-Zip、图标字体、Inter 和 Noto Sans SC
     verify_7zip.py         # 校验 7z.exe 的编解码器清单
   vendor/7zip/             # 7z.exe, 7z.dll, license.txt
   assets/fonts/            # FluentSystemIcons-Regular.ttf, NotoSansSC, 码点表
@@ -589,7 +613,7 @@ The prompt offers a verified installer download, skip, the specific GitHub Relea
 - 临时交付包 generation 生命周期、过期状态、单文件 URL MIME 与仅复制拖放。
 - 解压选择归一化、跨包输出分目录、同名包后缀、目标冲突预检、覆盖 / 跳过与后台取消。
 - 源包 / 目标树拖出结构、父子去重、目录物化、中文路径、空目录、大小写冲突、取消清理与多条目 MIME。
-- GIF 动图启动、切换停止与尺寸限制；源包列表模型重置后的选择恢复与整包操作；模板下拉完整宽度与单菜单图标。
+- 验证 GIF 动图启动、切换停止与尺寸限制，以及源包列表模型重置后的选择恢复与整包操作。检查模板选择框宽度、下拉管理操作和相邻的编辑齿轮。
 
 ### 12.2 集成测试
 
@@ -603,6 +627,7 @@ The prompt offers a verified installer download, skip, the specific GitHub Relea
 - 布局切换与密度切换；
 - 系统关闭动画时无动效；
 - 窗口圆角与 Mica 生效，不支持时降级正常；
+- Windows 实窗用鼠标打开并关闭设置，再拖动主窗口，依次操作原生按钮。在普通和最大化状态下分别检查实际接收输入的窗口与按钮命中区域。
 - 170% / 200% DPI 下无错位与图标模糊。
 
 ### 12.4 音频预览验收
@@ -649,7 +674,7 @@ RAR4 / RAR5 单卷普通包已用真实固定样本自动回归。加密 RAR、�
 - 多标签写入规则：右键命令写入当前活动标签，无活动标签时新建；同一包在不同标签互不影响，不做跨标签去重；
 - 只从压缩包、散文件、文件夹导入；目标树始终为虚拟结构；
 - 运行期不新增任何第三方 Python 依赖；
-- 开发期需要的外部资产：7-Zip 25.01、Fluent UI System Icons 字体、Noto Sans SC，下载源与许可文件一并入库，构建脚本校验哈希。
+- 开发期使用 7-Zip 25.01、Fluent UI System Icons、Inter、Noto Sans SC 和标题栏 SVG。下载源与许可文件一并入库，构建脚本校验哈希。
 
 ---
 

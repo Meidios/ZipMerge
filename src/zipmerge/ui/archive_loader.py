@@ -5,8 +5,9 @@ import threading
 from pathlib import Path
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                              QMessageBox, QProgressBar, QPushButton, QVBoxLayout)
+                              QMessageBox, QPushButton, QVBoxLayout)
 from zipmerge.i18n import tr
+from .design.widgets import TaskProgress
 from ..engine import (ArchiveCancelled, ArchiveError, ArchiveListing, is_password_failure,
                       list_with_info, verify_archive_password)
 
@@ -61,8 +62,9 @@ class ArchiveImportProgressDialog(QDialog):
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
         self._cancelling = False
         self._label = QLabel(tr("正在读取压缩包…"))
-        self._bar = QProgressBar()
-        self._bar.setRange(0, 100)
+        self._progress = TaskProgress()
+        self._bar = self._progress.bar
+        self._progress.set_busy(True)
         self._cancel_button = QPushButton(tr("取消"))
         self._cancel_button.clicked.connect(self.request_cancel)
         row = QHBoxLayout()
@@ -72,10 +74,12 @@ class ArchiveImportProgressDialog(QDialog):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(10)
         layout.addWidget(self._label)
-        layout.addWidget(self._bar)
+        layout.addWidget(self._progress)
         layout.addLayout(row)
 
     def set_progress(self, percent: int, text: str) -> None:
+        if self._bar.maximum() == 0:
+            self._progress.set_busy(False)
         self._bar.setValue(percent)
         if text:
             self._label.setText(text)
