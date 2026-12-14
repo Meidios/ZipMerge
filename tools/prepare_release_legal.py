@@ -72,6 +72,11 @@ def obtain_source(item: dict, cache: Path = CACHE) -> Path:
     filename = item["filename"]
     if Path(filename).name != filename or filename in (".", ".."):
         raise ValueError("Source filename must be a single safe path component")
+    if item.get("vendored_notice"):
+        notice = ROOT / "vendor/notices" / filename
+        if sha256(notice) != item["sha256"]:
+            raise ValueError(f"Vendored notice hash mismatch: {filename}")
+        return notice
     target = cache / filename
     cache.mkdir(parents=True, exist_ok=True)
     if not target.exists():

@@ -40,6 +40,16 @@ class SourceIntegrityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "safe path"):
                 obtain_source({"filename": "../outside.zip"}, Path(temp))
 
+    def test_runtime_notice_is_verified_offline(self):
+        root = Path(__file__).resolve().parents[1]
+        config = json.loads((root / "config/sources.json").read_text(encoding="utf-8"))
+        item = next(x for x in config["release_notices"] if x["name"] == "microsoft-vc-runtime")
+        with mock.patch("urllib.request.urlopen") as download:
+            self.assertEqual(obtain_source(item), root / "vendor/notices" / item["filename"])
+            with self.assertRaisesRegex(ValueError, "Vendored notice hash mismatch"):
+                obtain_source(dict(item, sha256="0" * 64))
+            download.assert_not_called()
+
     def test_failed_download_hash_never_publishes_file(self):
         import io
         with tempfile.TemporaryDirectory() as temp:
