@@ -263,7 +263,7 @@ The waveform ruler uses decoded duration and available label width. Stereo lanes
 
 包内文档与音视频共用可取消的后台提取和会话缓存。Office Open XML 只用内置 7-Zip 读取相关 XML 部件，每个部件最多 12 MiB，正文预览最多约 25 万字符，每张工作表显示前 500 行、64 列内的单元格。只读内容预览不运行宏、重算公式或还原 Word 印刷排版。PDF 每次只渲染所选页面，最长渲染边界为 1600×2200 像素；切换文件或关闭标签即释放文档。
 
-波形解码与分声道峰值计算在低优先级工作线程执行。Windows 的 Qt FFmpeg 播放通过 QAudioBufferOutput 向 QAudioSink 供给设备格式的 PCM，起播先积累约 64 毫秒，极短音效在结束标记到达时直接送出。有声视频按相同缓冲时间呈现画面，纯视频直接交给 QVideoWidget。包内媒体尚在提取时按空格会记住播放意图，再按一次可取消。
+波形解码与分声道峰值计算在低优先级工作线程执行。Windows 的 Qt FFmpeg 播放通过 QAudioBufferOutput 向 QAudioSink 供给设备格式的 PCM，起播先积累约 64 毫秒，首个数据包已达到阈值时等下一包再启动，极短音效在结束标记到达时直接送出。同一媒体重播或定位时保留 QAudioBufferOutput，清空旧 PCM 并丢弃定位前排队的回调。有声视频按相同缓冲时间呈现画面，纯视频直接交给 QVideoWidget。包内媒体尚在提取时按空格会记住播放意图，再按一次可取消。
 
 **波形实现**：用 `QAudioDecoder` 解出交错 PCM 后按每个声道分别计算峰值桶，mono 绘制单行，stereo 按 L/R 绘制双行；峰值数据按文件哈希缓存，长音频的每个声道分别做多级降采样。预览按需从源包提取单个文件到临时目录并做 LRU 缓存。信息栏固定显示容器格式，声道数与采样率由源文件头或解码格式补齐；WAV 位深直接读取 RIFF/WAVE 头，不能用解码后可能被扩展为 32-bit / float 的 PCM 格式冒充源位深。
 

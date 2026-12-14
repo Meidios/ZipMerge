@@ -10,11 +10,12 @@ import tempfile
 import unittest
 from array import array
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEventLoop, QPoint, QTimer, Qt  # noqa: E402
-from PySide6.QtMultimedia import QAudioFormat  # noqa: E402
+from PySide6.QtMultimedia import QAudioFormat, QMediaPlayer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -435,6 +436,39 @@ class AudioPreviewTests(unittest.TestCase):
         preview.clear()
         self.assertIsNone(preview.peaks)
         self.assertIsNone(preview.source)
+
+    @unittest.skipUnless(waveform.backend_available(), "无 QtMultimedia 解码后端")
+    @patch("zipmerge.ui.playback_audio.QAudioSink")
+    @patch("zipmerge.ui.playback_audio.QMediaDevices")
+    def test_replay_writes_decoded_audio_on_every_pass(self, devices, sink_class) -> None:
+        if os.environ.get("QT_MEDIA_BACKEND", "ffmpeg") != "ffmpeg":
+            self.skipTest("需要 Qt FFmpeg 后端")
+        fmt = QAudioFormat()
+        fmt.setSampleRate(48_000)
+        fmt.setChannelCount(2)
+        fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+        device = devices.return_value.defaultAudioOutput.return_value
+        device.isNull.return_value = False
+        device.preferredFormat.return_value = fmt
+        sink = sink_class.return_value
+        sink.bytesFree.return_value = fmt.bytesForDuration(160_000)
+        write = sink.start.return_value.write
+        write.side_effect = len
+
+        preview = AudioPreview()
+        self.addCleanup(preview.deleteLater)
+        self.addCleanup(preview.clear)
+        preview.show_file(self.stereo_wav)
+        for attempt in range(3):
+            write.reset_mock()
+            preview.toggle_playback()
+            self.assertTrue(wait_for(
+                lambda: preview._player.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia,
+                timeout_ms=5000,
+            ))
+            pcm = b"".join(bytes(call.args[0]) for call in write.call_args_list)
+            self.assertGreaterEqual(len(pcm), fmt.bytesForDuration(250_000), attempt + 1)
+            self.assertTrue(any(pcm))
 
     def test_toggle_without_source_is_noop(self) -> None:
         preview = AudioPreview()
