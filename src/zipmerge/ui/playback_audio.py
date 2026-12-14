@@ -2,12 +2,18 @@
 
 import os
 
-from PySide6.QtCore import QByteArray, Qt, QTimer, Slot
+from PySide6.QtCore import QByteArray, QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtMultimedia import (
     QAudio, QAudioBuffer, QAudioBufferOutput, QAudioOutput, QAudioSink, QMediaDevices, QMediaPlayer,
 )
 
 PREROLL_US = 64_000
+
+
+class _BufferRelay(QObject):
+    """Give queued PCM a distinct sender for each seek without replacing the tap."""
+
+    received = Signal(QAudioBuffer)
 
 
 class PreviewAudioOutput(QAudioOutput):
@@ -16,7 +22,7 @@ class PreviewAudioOutput(QAudioOutput):
     def __init__(self, player: QMediaPlayer):
         super().__init__(player)
         self._player = player
-        self._tap = self._sink = self._writer = None
+        self._tap = self._relay = self._sink = self._writer = None
         self._pending = QByteArray()
         self._retry = QTimer(self)
         self._retry.setInterval(10)
@@ -40,7 +46,7 @@ class PreviewAudioOutput(QAudioOutput):
         self._player.setAudioOutput(None)
         self._format = device.preferredFormat()
         self._tap = QAudioBufferOutput(self._format, self)
-        self._tap.audioBufferReceived.connect(self._receive, Qt.ConnectionType.QueuedConnection)
+        self._connect_buffers()
         self._player.setAudioBufferOutput(self._tap)
         self._sink = QAudioSink(device, self._format, self)
         self._sink.stateChanged.connect(self._sink_state, Qt.ConnectionType.QueuedConnection)
@@ -51,22 +57,38 @@ class PreviewAudioOutput(QAudioOutput):
     def preroll_ms(self):
         return PREROLL_US // 1000 if self._tap is not None else 0
 
-    def reset(self):
+    def _connect_buffers(self):
+        self._relay = _BufferRelay(self._tap)
+        self._relay.received.connect(self._receive)
+        self._tap.audioBufferReceived.connect(self._relay.received, Qt.ConnectionType.QueuedConnection)
+
+    def _flush(self):
         self._retry.stop()
         self._pending.clear()
         self._ending = False
+        if self._relay is not None:
+            self._tap.audioBufferReceived.disconnect(self._relay.received)
+            self._relay.deleteLater()
+            self._relay = None
+        if self._sink is not None:
+            self._sink.reset()
+            self._writer = None
+
+    def reset(self):
+        self._flush()
         if self._tap is not None:
             self._player.setAudioBufferOutput(None)
             self._tap.deleteLater()
             self._tap = None
         if self._sink is not None:
-            self._sink.reset()
             self._sink.deleteLater()
-            self._sink = self._writer = None
+            self._sink = None
 
     def seek(self, position):
         if self._tap is not None:
-            self.prepare()
+            # Qt 6.10 FFmpeg can stop delivering PCM if the tap is replaced at EOF.
+            self._flush()
+            self._connect_buffers()
         self._player.setPosition(position)
 
     def _device_changed(self):
@@ -80,14 +102,19 @@ class PreviewAudioOutput(QAudioOutput):
 
     @Slot(QAudioBuffer)
     def _receive(self, buffer):
-        if self._tap is None or self.sender() is not self._tap:
+        if self._relay is None or self.sender() is not self._relay:
             return
         if buffer.isValid():
             self._ending = False
+            first = self._writer is None and self._pending.isEmpty()
             self._pending.append(bytes(buffer.constData()))
             if self._pending.size() > self._format.bytesForDuration(500_000):
                 # A stalled device cannot follow the transport; let Qt renegotiate it.
                 self._fallback()
+                return
+            # A single large WAV packet can exceed PREROLL_US at time zero.
+            # Wait for the next packet or EOF so the device cannot outrun it.
+            if first:
                 return
         else:
             self._ending = True
