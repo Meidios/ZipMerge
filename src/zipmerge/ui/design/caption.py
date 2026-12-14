@@ -5,7 +5,7 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import QWidget
 
@@ -104,10 +104,17 @@ class WindowsCaption:
         height = round(self.title_row.height() * self.window.devicePixelRatioF())
         margins = _Margins(0, 0, height, 0)
         self.dwm.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(margins))
-        self.sync_button_bounds()
+        # QWidget.showEvent precedes the native show. DWM can still report
+        # button positions for the initial HWND width instead of the Qt layout.
+        if self.window.windowHandle().isVisible():
+            self.sync_button_bounds()
+        else:
+            QTimer.singleShot(0, self.window, self.sync_button_bounds)
 
     def sync_button_bounds(self) -> None:
         """Reserve the native buttons' actual client area in Qt logical pixels."""
+        if not self.window.isVisible() or self.window.isMinimized():
+            return
         hwnd = int(self.window.winId())
         bounds, frame = wintypes.RECT(), wintypes.RECT()
         result = self.dwm.DwmGetWindowAttribute(

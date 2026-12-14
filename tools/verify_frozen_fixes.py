@@ -119,8 +119,10 @@ def verify_caption_input(window):
             points.append((label, wintypes.POINT((r.left + r.right) // 2, (r.top + r.bottom) // 2), expected))
         settings = window.settings_button
         settings_right = screen_point(settings.mapTo(row, settings.rect().topRight())).x
-        assert settings_right <= info.rgrect[2].left, (
-            state, "settings overlaps native buttons", settings_right, info.rgrect[2].left,
+        minimize = info.rgrect[2]
+        gap = minimize.left - settings_right
+        assert 0 <= gap < (minimize.right - minimize.left) / 2, (
+            state, "settings must sit next to minimize", settings_right, minimize.left, gap,
         )
         for label, point, expected in points:
             position = ((point.y & 0xffff) << 16) | (point.x & 0xffff)
