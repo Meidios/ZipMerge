@@ -111,6 +111,13 @@ def main() -> int:
 
     for asset in data["assets"]:
         print(f"[{asset['name']}]")
+        if asset["kind"] == "vendored":
+            path = ROOT / asset["dest"]
+            if not path.is_file() or sha256_of(path) != asset["sha256"]:
+                failures.append(f"{asset['name']}: 仓库文件缺失或哈希不匹配，请核对 {asset['dest']}")
+            else:
+                print("  仓库文件校验通过")
+            continue
         filename = asset["url"].rsplit("/", 1)[-1]
         cached = download(asset["url"], CACHE / filename, force=args.force)
         digest = sha256_of(cached)
