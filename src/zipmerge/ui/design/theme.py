@@ -1,4 +1,4 @@
-"""主题服务：系统明暗与强调色读取、注册表实时监听、手动覆盖。
+"""主题服务：系统明暗读取、注册表实时监听、手动覆盖。
 
 初始值读 ``HKCU``；实时切换用 ``RegNotifyChangeKeyValue`` 后台线程监听，
 不依赖 darkdetect（它只读一次）。所有注册表访问只读，不写入。
@@ -23,12 +23,10 @@ from .pointer_light import PointerLights
 from .tokens import (
     DARK,
     DEFAULT_FONT_SCALE,
-    DEFAULT_ACCENT,
     LIGHT,
     Palette,
     clamp_font_scale,
-    metrics_for_density,
-    normalize_accent,
+    metrics_for_font_scale,
     palette_for,
     Metrics,
 )
@@ -37,7 +35,6 @@ MODE_SYSTEM = "system"
 THEME_MODES: tuple[str, ...] = (MODE_SYSTEM, DARK, LIGHT)
 
 PERSONALIZE_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-DWM_KEY = r"Software\Microsoft\Windows\DWM"
 
 _KEY_NOTIFY = 0x0010
 _REG_NOTIFY_CHANGE_LAST_SET = 0x00000004
@@ -56,26 +53,6 @@ def read_system_mode() -> str:
     except (OSError, ImportError):
         return LIGHT
     return LIGHT if int(value) else DARK
-
-
-def read_system_accent() -> str:
-    """读系统强调色。注册表 ``AccentColor`` 是 ABGR（0xAABBGGRR）。"""
-    if sys.platform != "win32":
-        return DEFAULT_ACCENT
-    try:
-        import winreg
-
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, DWM_KEY) as key:
-            value, _ = winreg.QueryValueEx(key, "AccentColor")
-    except (OSError, ImportError):
-        return DEFAULT_ACCENT
-    value = int(value) & 0xFFFFFFFF
-    red = value & 0xFF
-    green = (value >> 8) & 0xFF
-    blue = (value >> 16) & 0xFF
-    if red == green == blue == 0:
-        return DEFAULT_ACCENT
-    return f"#{red:02X}{green:02X}{blue:02X}"
 
 
 class _RegistryWatcher(threading.Thread):
@@ -140,40 +117,31 @@ class _RegistryWatcher(threading.Thread):
 
 
 class ThemeService(QObject):
-    """主题状态源：持有当前模式 / 强调色 / 密度，变化时发出信号。"""
+    """主题状态源：持有明暗模式和字号，变化时发出信号。"""
 
     changed = Signal(object)
     metrics_changed = Signal(object)
     mode_changed = Signal(str)
-    accent_changed = Signal(str)
     # 注册表监听线程用它把变化切回 Qt 主线程（跨线程自动排队投递）。
     _registry_signal = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._mode_pref = MODE_SYSTEM
-        self._accent_pref: str | None = None
-        self._density = "comfortable"
+        self._preview_mode: str | None = None
         self._font_scale = DEFAULT_FONT_SCALE
-        self._watchers: list[_RegistryWatcher] = []
+        self._watcher: _RegistryWatcher | None = None
         self._palette = self._compute_palette()
-        self._metrics = metrics_for_density(self._density, self._font_scale)
+        self._metrics = metrics_for_font_scale(self._font_scale)
         self._registry_signal.connect(self.refresh, Qt.ConnectionType.QueuedConnection)
         self.application = None
 
     def restore(self, settings) -> None:
-        from ...util.settings import KEY_ACCENT, KEY_DENSITY, KEY_FONT_SCALE, KEY_THEME_MODE
-        from .tokens import DENSITIES
+        from ...util.settings import KEY_FONT_SCALE, KEY_THEME_MODE
 
         mode = settings.value(KEY_THEME_MODE, "")
         if mode in THEME_MODES:
             self.set_mode(mode)
-        accent = settings.value(KEY_ACCENT, "")
-        if accent:
-            self.set_accent(accent)
-        density = settings.value(KEY_DENSITY, "")
-        if density in DENSITIES:
-            self.set_density(density)
         self.set_font_scale(settings.value(KEY_FONT_SCALE, DEFAULT_FONT_SCALE, int))
 
     # -- 状态读取 -------------------------------------------------------
@@ -183,19 +151,8 @@ class ThemeService(QObject):
 
     @property
     def effective_mode(self) -> str:
-        return read_system_mode() if self._mode_pref == MODE_SYSTEM else self._mode_pref
-
-    @property
-    def accent(self) -> str:
-        return self._accent_pref or read_system_accent()
-
-    @property
-    def accent_is_system(self) -> bool:
-        return self._accent_pref is None
-
-    @property
-    def density(self) -> str:
-        return self._density
+        mode = self._preview_mode or self._mode_pref
+        return read_system_mode() if mode == MODE_SYSTEM else mode
 
     @property
     def font_scale(self) -> int:
@@ -209,27 +166,22 @@ class ThemeService(QObject):
         return self._metrics
 
     # -- 状态修改 -------------------------------------------------------
+    def preview_mode(self, mode: str | None) -> None:
+        """Preview without emitting the preference signal that writes settings."""
+        if mode is None or mode in THEME_MODES:
+            self._preview_mode = mode
+            self._apply()
+
     def set_mode(self, mode: str) -> None:
-        if mode not in THEME_MODES or mode == self._mode_pref:
+        if mode not in THEME_MODES:
+            return
+        self._preview_mode = None
+        if mode == self._mode_pref:
+            self._apply()
             return
         self._mode_pref = mode
         self._apply()
         self.mode_changed.emit(mode)
-
-    def set_accent(self, accent: str | None) -> None:
-        normalized = normalize_accent(accent) if accent else None
-        if normalized == self._accent_pref:
-            return
-        self._accent_pref = normalized
-        self._apply()
-        self.accent_changed.emit(self.accent)
-
-    def set_density(self, density: str) -> None:
-        if density == self._density:
-            return
-        self._density = density
-        self._metrics = metrics_for_density(self._density, self._font_scale)
-        self.metrics_changed.emit(self._metrics)
 
     def set_font_scale(self, percent: object) -> None:
         """调整界面字号缩放；越界值由令牌层收敛。"""
@@ -237,7 +189,7 @@ class ThemeService(QObject):
         if scale == self._font_scale:
             return
         self._font_scale = scale
-        self._metrics = metrics_for_density(self._density, self._font_scale)
+        self._metrics = metrics_for_font_scale(self._font_scale)
         self.metrics_changed.emit(self._metrics)
 
     def refresh(self) -> None:
@@ -258,7 +210,7 @@ class ThemeService(QObject):
                     text_color=self._palette.text_primary,
                     secondary_color=self._palette.text_secondary,
                     on_accent=self._palette.on_accent,
-                    accent=self._palette.accent,
+                    accent=self._palette.accent_edge,
                 )
         except Exception:  # 无 GUI 平台插件等极端情况下降级为纯 CSS
             glyph_urls = None
@@ -321,21 +273,18 @@ class ThemeService(QObject):
 
     # -- 监听 -----------------------------------------------------------
     def start_watching(self) -> None:
-        if self._watchers or sys.platform != "win32":
-            return
-        for key_path in (PERSONALIZE_KEY, DWM_KEY):
-            watcher = _RegistryWatcher(key_path, self._registry_signal.emit)
-            watcher.start()
-            self._watchers.append(watcher)
+        if self._watcher is None and sys.platform == "win32":
+            self._watcher = _RegistryWatcher(PERSONALIZE_KEY, self._registry_signal.emit)
+            self._watcher.start()
 
     def stop_watching(self) -> None:
-        for watcher in self._watchers:
-            watcher.stop()
-        self._watchers.clear()
+        if self._watcher is not None:
+            self._watcher.stop()
+            self._watcher = None
 
     # -- 内部 -----------------------------------------------------------
     def _compute_palette(self) -> Palette:
-        return palette_for(self.effective_mode, self.accent)
+        return palette_for(self.effective_mode)
 
     def _apply(self) -> None:
         palette = self._compute_palette()

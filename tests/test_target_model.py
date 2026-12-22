@@ -305,7 +305,7 @@ class TargetTreeModelTests(unittest.TestCase):
     def test_refresh_keeps_tree_consistent(self) -> None:
         self.model.refresh()
         self.assertEqual(self.model.rowCount(QModelIndex()), len(self.session.root.children))
-        self.model.set_palette(palette_for("light", "#0078D4"))  # 不抛异常即可
+        self.model.set_palette(palette_for("light"))  # 不抛异常即可
         self.assertIsNotNone(self.model.data(self.model.index(0, 0), Qt.ItemDataRole.DecorationRole))
 
     def test_pending_refresh_is_cancelled_with_model_destruction(self) -> None:

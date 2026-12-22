@@ -34,7 +34,7 @@ The virtual tree records source references and output paths, so organizing does 
 | ZIP / 7z export | Password protection, conflict checks, background progress, cancellation, and UTF-8 ZIP filenames |
 | Temporary delivery | Drag a generated archive out of the app and inspect its actual contents in a separate read-only dialog; cleaned on session close |
 | Windows integration | Add to the current merge session, open archives, extract here, and compress a file or folder to ZIP |
-| Desktop appearance | Light and dark themes, system accent colors, two workspace layouts, and saved window/layout preferences |
+| Desktop appearance | Dark and warm gray light themes with live preview, adjustable font size, two workspace layouts, and saved window/layout preferences |
 
 ## Formats and platform
 
@@ -45,7 +45,7 @@ The virtual tree records source references and output paths, so organizing does 
 | Platform | Windows 10 / 11, x64; primarily tested on Windows 11 |
 | Interface language | Follows Windows by default. Choose Simplified Chinese, Traditional Chinese or English in Settings → General; restart to apply. |
 | Stack | Python 3.13, PySide6 / Qt Widgets, Pillow, and a standalone 7-Zip engine |
-| Current version | [0.1.27 release](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.27) |
+| Current version | [0.1.28 release](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.28) |
 
 RAR is read-only input; creating RAR archives is unsupported. Encrypted RAR, multipart RAR, and recovery records have not received dedicated validation. Audio and video playback depends on the Qt Multimedia FFmpeg backend and the source codec; not every codec is guaranteed to preview.
 

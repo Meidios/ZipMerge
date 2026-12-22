@@ -2,7 +2,7 @@
 
 偏好与快捷键由全局保存统一提交。手动检查更新、反馈和日志操作即时执行。
 
-视觉全部走设计令牌（QSS 已覆盖 QDialog / QGroupBox / QListWidget / QCheckBox /
+视觉全部走设计令牌（QSS 已覆盖 QDialog / QListWidget / QCheckBox /
 QSpinBox / QComboBox），本文件不硬编码颜色与圆角，间距取自当前度量。
 """
 
@@ -11,18 +11,16 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QProcess, QSize, Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices
+from PySide6.QtCore import QEvent, QPoint, QProcess, QSize, Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
-    QColorDialog,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
-    QFormLayout,
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -49,14 +47,12 @@ from ..util.settings import (
     DEFAULT_IMAGE_PIXELS,
     DEFAULT_TEXT_LIMIT,
     DEFAULT_VIDEO_AUTO_LIMIT,
-    KEY_ACCENT,
-    KEY_DENSITY,
     KEY_EXTRACT_HERE_WRAP_FLAT,
     KEY_FONT_SCALE,
     KEY_INTEGRATION_ADD_TO_SESSION,
     KEY_INTEGRATION_OPEN_WITH,
     KEY_LAYOUT,
-    KEY_SETTINGS_SIZE,
+    KEY_SETTINGS_SIZE, KEY_SETTINGS_POSITION,
     KEY_LANGUAGE,
     KEY_OUTPUT_DIR,
     KEY_OUTPUT_DIR_AUTO,
@@ -78,14 +74,13 @@ from . import fmt
 from .language import LANGUAGES
 from .design.caption import CaptionRow, WindowsCaption
 from .design.icons import navigation_icon
+from .design.dwm import set_dark_titlebar
 from .design.settings_navigation import SettingsNavigation, SettingsTitle
-from .design.widgets import ParagraphLabel, available_screen_size
+from .design.widgets import ParagraphLabel, WrappingCheckBox, WrappingRow, available_screen_size
 from .design import (
-    DENSITIES,
     FONT_SCALE_MAX,
     FONT_SCALE_MIN,
     FONT_SCALE_STEP,
-    THEME_MODES,
     ThemeService,
     icon as design_icon,
     ui_family,
@@ -97,11 +92,9 @@ from .settings_shortcuts import ShortcutPage
 from .shortcuts import load_bindings, save_bindings
 from .update_checker import UpdateChecker
 
-#: 界面密度的显示名
-_DENSITY_LABELS = {"comfortable": "舒适", "compact": "紧凑"}
-
 #: 关联格式勾选清单的列数
 _FORMAT_COLUMNS = 4
+_MODE_ORDER = ("system", "light", "dark")
 
 #: 示例文件的扩展名兜底（没有勾选任何格式时）
 _FALLBACK_SUFFIX = ".zip"
@@ -141,7 +134,6 @@ class SettingsDialog(QDialog):
         self._custom_exts: list[str] = list(self.integration.custom_suffixes())
         self._initial_customs: list[str] = list(self._custom_exts)
         self._checks: dict[str, QCheckBox] = {}
-        self._accent_value: str = "" if theme.accent_is_system else theme.accent
 
         m = self._m
         self._navigation = SettingsNavigation(theme)
@@ -183,10 +175,6 @@ class SettingsDialog(QDialog):
             area.setWidgetResizable(True)
             area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             section.setProperty("role", "settingsPage")
-            if key not in ("guide", "feedback", "about"):
-                heading = QLabel(label)
-                heading.setProperty("variant", "subtitle")
-                section.layout().insertWidget(0, heading)
             area.setWidget(section)
             self._pages.addWidget(area)
         self._navigation.currentRowChanged.connect(self._pages.setCurrentIndex)
@@ -200,47 +188,54 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         buttons.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         buttons.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
-        ok_button.setProperty("variant", "primary")
-        ok_button.setText(tr("保存"))
+        self._save = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        self._save.setText(tr("保存"))
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("取消"))
+        buttons.layout().setSpacing(m.space_tight)
+        for button in buttons.buttons():
+            button.setMinimumWidth(m.settings_button_width)
 
-        columns = QHBoxLayout()
-        columns.setSpacing(m.space_inline)
-        columns.addWidget(self._navigation)
-        columns.addWidget(self._pages, 1)
         frame = QVBoxLayout(self)
         frame.setContentsMargins(0, 0, 0, 0)
         frame.setSpacing(0)
         title_row = CaptionRow(self)
-        title_row.setMinimumHeight(m.dialog_caption_height)
+        title_row.setFixedHeight(m.dialog_caption_height)
         header = QHBoxLayout(title_row)
-        header.setContentsMargins(m.settings_title_inset, 0, m.caption_button_width, 0)
+        header.setContentsMargins(m.settings_title_inset, 0, m.caption_button_width + m.space_xs, 0)
         title = SettingsTitle(self.windowTitle(), theme)
-        header.addWidget(title, 0, Qt.AlignmentFlag.AlignLeft)
+        header.addWidget(title, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.addStretch()
         self._caption = WindowsCaption.attach(self, title_row)
         frame.addWidget(title_row)
         title_row.setVisible(self._caption is not None)
         content = QWidget(self)
-        content.setProperty("role", "workspace")
+        content.setObjectName("settingsChrome")
         content.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         frame.addWidget(content, 1)
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(m.space_sm, m.space_xs, m.space_md, m.space_md)
-        layout.setSpacing(m.space_sm)
-        layout.addLayout(columns, 1)
-        footer = QHBoxLayout()
+        columns = QHBoxLayout(content)
+        columns.setContentsMargins(m.space_md, m.space_xs, m.space_md, m.space_md)
+        columns.setSpacing(m.space_inline)
+        columns.addWidget(self._navigation)
+        self._panel = QWidget()
+        self._panel.setObjectName("settingsPanel")
+        self._panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        columns.addWidget(self._panel, 1)
+        body = QVBoxLayout(self._panel)
+        body.setContentsMargins(m.settings_body_inset, m.space_md, m.settings_body_inset, m.space_md)
+        body.setSpacing(m.space_md)
+        body.addWidget(self._pages, 1)
         self.reset_shortcuts = QPushButton(tr("恢复本页默认值"))
         self.reset_shortcuts.setAutoDefault(False)
         self.reset_shortcuts.clicked.connect(lambda: self.shortcut_page.reset())
-        footer.addWidget(self.reset_shortcuts)
+        reset = QHBoxLayout()
+        reset.addWidget(self.reset_shortcuts)
+        reset.addStretch()
+        actions = QHBoxLayout()
+        actions.addStretch()
+        actions.addWidget(buttons)
+        body.addLayout(WrappingRow(reset, actions, stretch_first=True))
         self._pages.currentChanged.connect(self._page_changed)
         self._page_changed(self._pages.currentIndex())
-        footer.addStretch()
-        footer.addWidget(buttons)
-        layout.addLayout(footer)
-
         self._refresh_theme()
         theme.changed.connect(self._refresh_theme)
         self.ensurePolished()
@@ -254,9 +249,9 @@ class SettingsDialog(QDialog):
         )
         area = self._pages.widget(0)
         scroll_width = area.verticalScrollBar().sizeHint().width() + 2 * area.frameWidth()
-        insets = self._pages.contentsMargins()
+        insets = body.contentsMargins()
         content_width = max(m.control_height * 19, page_width + scroll_width + insets.left() + insets.right())
-        available = available_screen_size(self) - QSize(m.space_xl * 2, m.space_xl * 2)
+        available = available_screen_size(self)
         preferred = QSize(max(820, sidebar_width + content_width + 2 * m.space_md + columns.spacing()), 700)
         self.setMinimumSize(QSize(580, 390).boundedTo(available))
         if self._caption is not None:
@@ -265,6 +260,11 @@ class SettingsDialog(QDialog):
         if isinstance(saved, QSize) and saved.isValid():
             preferred = saved
         self.resize(preferred.expandedTo(self.minimumSize()).boundedTo(available))
+        position = settings.value(KEY_SETTINGS_POSITION)
+        if isinstance(position, QPoint):
+            screen = QGuiApplication.screenAt(position)
+            if screen and screen.availableGeometry().contains(position + QPoint(self.width() - 1, m.dialog_caption_height)):
+                self.move(position)
         self._navigation.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _page_changed(self, row):
@@ -274,10 +274,15 @@ class SettingsDialog(QDialog):
         if hasattr(self, "_sidebar_width"):
             self._navigation.setFixedWidth(min(self._sidebar_width, max(self._m.nav_width, self.width() // 4)))
         super().resizeEvent(event)
+        if self.isVisible() and getattr(self, "_caption", None) is not None:
+            self._caption.sync_button_bounds()
 
     def done(self, result):
+        if result != QDialog.DialogCode.Accepted:
+            self.theme.preview_mode(None)
         if self.isVisible():
             self.settings.set_value(KEY_SETTINGS_SIZE, self.size())
+            self.settings.set_value(KEY_SETTINGS_POSITION, self.pos())
         super().done(result)
 
     def reject(self):
@@ -310,8 +315,16 @@ class SettingsDialog(QDialog):
         stylesheet = self.theme.stylesheet() if self.theme.application is None else ""
         if self.styleSheet() != stylesheet:
             self.setStyleSheet(stylesheet)
-        color = self.theme.palette().text_secondary
+        palette = self.theme.palette()
+        color = palette.text_secondary
+        variant = "primary" if palette.mode == "light" else "normal"
+        if self._save.property("variant") != variant:
+            self._save.setProperty("variant", variant)
+            self._save.style().unpolish(self._save)
+            self._save.style().polish(self._save)
+            self._save.update()
         if self._caption is not None and self.isVisible():
+            set_dark_titlebar(int(self.winId()), palette.mode == "dark")
             self._caption.apply(self.theme.palette().chrome)
         for page, row in self._page_rows.items():
             self._navigation.item(row).setIcon(navigation_icon(page, color))
@@ -324,16 +337,16 @@ class SettingsDialog(QDialog):
 
         self._status_label = ParagraphLabel(self._status_text())
         self._status_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        layout.addWidget(self._status_label)
 
-        formats = QGroupBox(tr("关联格式"))
-        self._format_grid = QGridLayout(formats)
+        format_body = self._group(layout, tr("关联格式"))
+        format_body.setSpacing(self._m.space_sm)
+        format_body.addWidget(self._status_label)
+        self._format_grid = QGridLayout()
+        format_body.addLayout(self._format_grid)
         self._format_grid.setSpacing(self._m.space_sm)
-        layout.addWidget(formats)
         self._render_format_checks(set(status.extensions))
 
-        custom = QGroupBox(tr("自定义后缀"))
-        custom_layout = QVBoxLayout(custom)
+        custom_layout = self._group(layout, tr("自定义后缀"))
         custom_layout.setSpacing(self._m.space_sm)
         row = QHBoxLayout()
         row.setSpacing(self._m.space_sm)
@@ -353,30 +366,26 @@ class SettingsDialog(QDialog):
         remove_button = QPushButton(tr("移除选中"))
         remove_button.clicked.connect(self._remove_custom)
         custom_layout.addWidget(remove_button)
-        layout.addWidget(custom)
 
-        menu = QGroupBox(tr("右键菜单"))
-        menu_layout = QVBoxLayout(menu)
+        menu_layout = self._group(layout, tr("右键菜单"))
         menu_layout.setSpacing(self._m.space_sm)
-        self._add_session_check = QCheckBox(tr("添加到当前合并会话（所有文件）"))
+        self._add_session_check = WrappingCheckBox(tr("添加到当前合并会话（所有文件）"))
         self._add_session_check.setChecked(bool(status.add_to_session))
-        self._open_with_check = QCheckBox(tr("用 ZipMerge 打开（受支持格式）"))
+        self._open_with_check = WrappingCheckBox(tr("用 ZipMerge 打开（受支持格式）"))
         self._open_with_check.setChecked(bool(status.open_with))
-        self._extract_here_check = QCheckBox(tr("解压菜单（受支持格式）"))
+        self._extract_here_check = WrappingCheckBox(tr("解压菜单（受支持格式）"))
         self._extract_here_check.setChecked(bool(status.extract_here))
         menu_layout.addWidget(self._add_session_check)
         menu_layout.addWidget(self._open_with_check)
         menu_layout.addWidget(self._extract_here_check)
-        self._wrap_flat_check = QCheckBox(tr("散文件解压到同名文件夹"))
+        self._wrap_flat_check = WrappingCheckBox(tr("散文件解压到同名文件夹"))
         self._wrap_flat_check.setToolTip(tr("解压到此处时，为仅含散文件的压缩包创建同名文件夹"))
         self._wrap_flat_check.setChecked(self.settings.value(
             KEY_EXTRACT_HERE_WRAP_FLAT, DEFAULT_EXTRACT_HERE_WRAP_FLAT, type=bool,
         ))
         menu_layout.addWidget(self._wrap_flat_check)
-        layout.addWidget(menu)
 
-        default_app = QGroupBox(tr("系统操作（立即生效）"))
-        default_layout = QVBoxLayout(default_app)
+        default_layout = self._group(layout, tr("系统操作（立即生效）"))
         default_layout.setSpacing(self._m.space_sm)
         hint = ParagraphLabel(tr("系统不允许程序静默抢占默认程序，需要在这里手动确认一次。"))
         default_layout.addWidget(hint)
@@ -386,7 +395,6 @@ class SettingsDialog(QDialog):
         settings_button.clicked.connect(self._open_default_apps)
         default_layout.addWidget(open_as_button)
         default_layout.addWidget(settings_button)
-        layout.addWidget(default_app)
 
         undo_button = QPushButton(tr("一键撤销全部系统集成"))
         undo_button.setProperty("variant", "danger")
@@ -501,9 +509,7 @@ class SettingsDialog(QDialog):
     def _build_temp_page(self) -> QWidget:
         page, layout = self._page()
 
-        location = QGroupBox(tr("位置"))
-        form = QFormLayout(location)
-        form.setSpacing(self._m.space_sm)
+        location = self._group(layout, tr("位置"))
         self._temp_edit = QLineEdit(str(self._temp_root))
         self._temp_edit.textChanged.connect(self._refresh_usage)
         browse = QToolButton()
@@ -518,11 +524,10 @@ class SettingsDialog(QDialog):
         row_layout.setSpacing(self._m.space_sm)
         row_layout.addWidget(self._temp_edit, 1)
         row_layout.addWidget(browse)
-        form.addRow(tr("临时目录"), row)
-        layout.addWidget(location)
+        self._temp_edit.setAccessibleName(tr("临时目录"))
+        location.addLayout(WrappingRow.widgets(QLabel(tr("临时目录")), row, stretch_first=False))
 
-        usage = QGroupBox(tr("清理（立即生效）"))
-        usage_layout = QVBoxLayout(usage)
+        usage_layout = self._group(layout, tr("清理（立即生效）"))
         usage_layout.setSpacing(self._m.space_sm)
         self._usage_label = QLabel("")
         self._usage_label.setProperty("variant", "secondary")
@@ -532,15 +537,11 @@ class SettingsDialog(QDialog):
         clear.clicked.connect(self._clear_temp)
         self._usage_label.setWordWrap(True)
         usage_layout.addWidget(self._usage_label)
-        actions = QHBoxLayout()
-        actions.addWidget(refresh)
-        actions.addWidget(clear)
-        usage_layout.addLayout(actions)
-        layout.addWidget(usage)
+        usage_layout.addLayout(WrappingRow.widgets(refresh, clear))
 
-        self._clean_check = QCheckBox(tr("关闭标签页时清理该会话的临时文件"))
+        self._clean_check = WrappingCheckBox(tr("关闭标签页时清理该会话的临时文件"))
         self._clean_check.setChecked(self._read_bool(KEY_TEMP_CLEAN_ON_CLOSE, DEFAULT_CLEAN_ON_CLOSE))
-        layout.addWidget(self._clean_check)
+        usage_layout.addWidget(self._clean_check)
 
         layout.addStretch(1)
         self._refresh_usage()
@@ -616,9 +617,52 @@ class SettingsDialog(QDialog):
         self._language_combo.setAccessibleName(tr("界面语言"))
         hint = ParagraphLabel(tr("更改语言后，下次启动 ZipMerge 时生效。"))
 
-        export_group = QGroupBox(tr("导出默认值"))
-        export_form = QFormLayout(export_group)
-        export_form.setSpacing(self._m.space_sm)
+        fields = self._group(layout, tr("外观"))
+        fields.setSpacing(self._m.space_inline)
+        choice = QWidget()
+        choice.setObjectName("themeChoice")
+        choice.setAccessibleName(tr("主题模式"))
+        choice.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        segments = QHBoxLayout(choice)
+        inset = self._m.settings_segment_inset
+        segments.setContentsMargins(inset, inset, inset, inset)
+        segments.setSpacing(0)
+        self._modes = QButtonGroup(choice)
+        for index, mode in enumerate(_MODE_ORDER):
+            button = QPushButton(tr(MODE_LABELS[mode]))
+            button.setCheckable(True)
+            button.setAutoDefault(False)
+            button.setChecked(mode == self.theme.mode_preference)
+            self._modes.addButton(button, index)
+            segments.addWidget(button, 1)
+        choice.setMinimumWidth(self._m.settings_segment_width * len(_MODE_ORDER) + 2 * inset)
+        self._modes.idClicked.connect(self._preview_theme)
+        fields.addLayout(WrappingRow.widgets(QLabel(tr("主题模式")), choice))
+
+        self._font_spin = QSpinBox()
+        self._font_spin.setRange(FONT_SCALE_MIN, FONT_SCALE_MAX)
+        self._font_spin.setSingleStep(FONT_SCALE_STEP)
+        self._font_spin.setSuffix(" %")
+        self._font_spin.setValue(self.theme.font_scale)
+        self._field(fields, tr("界面字号"), self._font_spin)
+        font_label = QLabel(f"Inter / {ui_family()}")
+        font_label.setProperty("variant", "secondary")
+        font_label.setWordWrap(True)
+        fields.addLayout(WrappingRow.widgets(QLabel(tr("界面字体")), font_label))
+
+        self._layout_combo = QComboBox()
+        for mode in LAYOUTS:
+            self._layout_combo.addItem(tr(LAYOUT_LABELS[mode]), mode)
+        self._select(self._layout_combo, self.settings.value(KEY_LAYOUT, LAYOUTS[0]), LAYOUTS[0])
+        self._field(fields, tr("布局模式"), self._layout_combo)
+
+        language = self._group(layout, tr("语言"))
+        language.setSpacing(self._m.space_sm)
+        self._field(language, tr("界面语言"), self._language_combo)
+        language.addWidget(hint)
+
+        export_form = self._group(layout, tr("导出默认值"))
+        export_form.setSpacing(self._m.space_inline)
         self._output_edit = QLineEdit(str(self.settings.value(KEY_OUTPUT_DIR, "") or ""))
         self._output_edit.setPlaceholderText(tr("例如 D:\\交付"))
         self._output_edit.setClearButtonEnabled(True)
@@ -634,87 +678,26 @@ class SettingsDialog(QDialog):
         output_layout.setSpacing(self._m.space_sm)
         output_layout.addWidget(self._output_edit, 1)
         output_layout.addWidget(browse)
-        export_form.addRow(tr("默认输出目录"), output_row)
+        self._output_edit.setAccessibleName(tr("默认输出目录"))
+        export_form.addLayout(WrappingRow.widgets(QLabel(tr("默认输出目录")), output_row, stretch_first=False))
 
         self._format_combo = QComboBox()
         for value, suffix in FORMATS:
             self._format_combo.addItem(tr("{0}（{1}）", value.upper(), suffix), value)
         self._select(self._format_combo, self.settings.value(KEY_OUTPUT_FORMAT, "zip"), "zip")
-        export_form.addRow(tr("默认输出格式"), self._format_combo)
+        self._field(export_form, tr("默认输出格式"), self._format_combo)
 
         self._level_combo = QComboBox()
         for level, label in LEVELS:
             self._level_combo.addItem(tr("{0}（{1}）", tr(label), level), level)
         self._select(self._level_combo, self.settings.value(KEY_OUTPUT_LEVEL, DEFAULT_LEVEL, int), DEFAULT_LEVEL)
-        export_form.addRow(tr("默认压缩级别"), self._level_combo)
-        layout.addWidget(export_group)
-
-        appearance = QGroupBox(tr("外观"))
-        appearance_form = QFormLayout(appearance)
-        appearance_form.setSpacing(self._m.space_sm)
-        appearance_form.addRow(tr("界面语言"), self._language_combo)
-        appearance_form.addRow(hint)
-
-        self._mode_combo = QComboBox()
-        for mode in THEME_MODES:
-            self._mode_combo.addItem(tr(MODE_LABELS.get(mode, mode)), mode)
-        self._select(self._mode_combo, self.theme.mode_preference, THEME_MODES[0])
-        appearance_form.addRow(tr("主题模式"), self._mode_combo)
-
-        self._follow_accent = QCheckBox(tr("跟随系统"))
-        self._follow_accent.setChecked(self.theme.accent_is_system)
-        self._follow_accent.toggled.connect(self._on_follow_accent)
-        self._accent_button = QPushButton("")
-        self._accent_button.clicked.connect(self._pick_accent)
-        appearance_form.addRow(tr("强调色"), self._follow_accent)
-        appearance_form.addRow("", self._accent_button)
-        self._update_accent_button()
-
-        self._density_combo = QComboBox()
-        for key in DENSITIES:
-            self._density_combo.addItem(tr(_DENSITY_LABELS.get(key, key)), key)
-        self._select(self._density_combo, self.theme.density, "comfortable")
-        appearance_form.addRow(tr("界面密度"), self._density_combo)
-
-        self._font_spin = QSpinBox()
-        self._font_spin.setRange(FONT_SCALE_MIN, FONT_SCALE_MAX)
-        self._font_spin.setSingleStep(FONT_SCALE_STEP)
-        self._font_spin.setSuffix(" %")
-        self._font_spin.setValue(self.theme.font_scale)
-        appearance_form.addRow(tr("界面字号"), self._font_spin)
-
-        font_label = QLabel(f"Inter / {ui_family()}")
-        font_label.setProperty("variant", "secondary")
-        appearance_form.addRow(tr("界面字体"), font_label)
-        font_label.setWordWrap(True)
-        self._layout_combo = QComboBox()
-        for mode in LAYOUTS:
-            self._layout_combo.addItem(tr(LAYOUT_LABELS[mode]), mode)
-        self._select(self._layout_combo, self.settings.value(KEY_LAYOUT, LAYOUTS[0]), LAYOUTS[0])
-        appearance_form.addRow(tr("布局模式"), self._layout_combo)
-        layout.addWidget(appearance)
-        for form in (appearance_form, export_form):
-            form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        self._field(export_form, tr("默认压缩级别"), self._level_combo)
 
         layout.addStretch(1)
         return page
 
-    def _on_follow_accent(self, _checked: bool) -> None:
-        self._update_accent_button()
-
-    def _update_accent_button(self) -> None:
-        color = self._accent_value or self.theme.accent
-        self._accent_button.setText(tr("选色… {0}", color))
-        self._accent_button.setToolTip(tr("选择颜色…（当前 {0}）", color))
-        self._accent_button.setEnabled(not self._follow_accent.isChecked())
-
-    def _pick_accent(self) -> None:
-        initial = QColor(self._accent_value or self.theme.accent)
-        chosen = QColorDialog.getColor(initial, self, tr("选择强调色"))
-        if not chosen.isValid():
-            return
-        self._accent_value = chosen.name().upper()
-        self._update_accent_button()
+    def _preview_theme(self, index):
+        self.theme.preview_mode(_MODE_ORDER[index])
 
     def _prompt_output_dir(self) -> None:
         start = self._output_edit.text().strip() or str(Path.home())
@@ -725,29 +708,26 @@ class SettingsDialog(QDialog):
     # ---- 预览 -------------------------------------------------------
     def _build_preview_page(self) -> QWidget:
         page, layout = self._page()
-        card = QWidget()
-        card.setProperty("role", "settingsCard")
-        form = QFormLayout(card)
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-        form.setSpacing(self._m.space_sm)
+        form = self._group(layout, tr("预览"))
+        form.setSpacing(self._m.space_inline)
 
         self._text_spin = QSpinBox()
         self._text_spin.setRange(1, 512)
         self._text_spin.setSuffix(" MB")
         self._text_spin.setValue(max(1, self._read_int(KEY_PREVIEW_TEXT_LIMIT, DEFAULT_TEXT_LIMIT) // (1024 * 1024)))
-        form.addRow(tr("文本预览上限"), self._text_spin)
+        self._field(form, tr("文本预览上限"), self._text_spin)
 
         self._pixels_spin = QSpinBox()
         self._pixels_spin.setRange(1, 512)
         self._pixels_spin.setSuffix(tr(" 百万像素"))
         self._pixels_spin.setValue(max(1, self._read_int(KEY_PREVIEW_IMAGE_PIXELS, DEFAULT_IMAGE_PIXELS) // 1_000_000))
-        form.addRow(tr("图片解码上限"), self._pixels_spin)
+        self._field(form, tr("图片解码上限"), self._pixels_spin)
 
         self._cache_spin = QSpinBox()
         self._cache_spin.setRange(1, 64)
         self._cache_spin.setSuffix(tr(" 个文件"))
         self._cache_spin.setValue(max(1, self._read_int(KEY_PREVIEW_CACHE_LIMIT, DEFAULT_CACHE_LIMIT)))
-        form.addRow(tr("波形缓存上限"), self._cache_spin)
+        self._field(form, tr("波形缓存上限"), self._cache_spin)
 
         self._video_limit_spin = QSpinBox()
         self._video_limit_spin.setRange(64, 8192)
@@ -763,24 +743,20 @@ class SettingsDialog(QDialog):
         self._video_limit_spin.setToolTip(
             tr("压缩包内不超过此大小的视频可自动提取，开始播放时才解码。")
         )
-        form.addRow(tr("视频自动提取上限"), self._video_limit_spin)
+        self._field(form, tr("视频自动提取上限"), self._video_limit_spin)
 
-        layout.addWidget(card)
         layout.addStretch(1)
         return page
 
     # ---- 密码 -------------------------------------------------------
     def _build_password_page(self) -> QWidget:
         page, layout = self._page()
-        self._remember_check = QCheckBox(tr("在本会话内记住为加密包输入的密码"))
+        self._remember_check = WrappingCheckBox(tr("在本会话内记住为加密包输入的密码"))
         self._remember_check.setChecked(self._read_bool(KEY_REMEMBER_PASSWORD, False))
         hint = ParagraphLabel(tr("密码只保留在内存里，关闭程序即失效，不写入磁盘。"))
-        card = QWidget()
-        card.setProperty("role", "settingsCard")
-        fields = QVBoxLayout(card)
+        fields = self._group(layout, tr("密码"))
         fields.addWidget(self._remember_check)
         fields.addWidget(hint)
-        layout.addWidget(card)
         layout.addStretch(1)
         return page
 
@@ -832,27 +808,44 @@ class SettingsDialog(QDialog):
         )
         self.settings.set_value(KEY_REMEMBER_PASSWORD, self._remember_check.isChecked())
         self.settings.set_value(KEY_FONT_SCALE, int(self._font_spin.value()))
-        self.settings.set_value(KEY_DENSITY, str(self._density_combo.currentData()))
 
     def _apply_theme(self) -> None:
-        self.theme.set_mode(str(self._mode_combo.currentData()))
-        self.theme.set_density(str(self._density_combo.currentData()))
+        self.theme.set_mode(_MODE_ORDER[self._modes.checkedId()])
         self.theme.set_font_scale(int(self._font_spin.value()))
-        if self._follow_accent.isChecked():
-            self.theme.set_accent(None)
-            self.settings.set_value(KEY_ACCENT, "")
-        else:
-            self.theme.set_accent(self._accent_value or self.theme.accent)
-            self.settings.set_value(KEY_ACCENT, self.theme.accent)
         self.settings.set_value(KEY_THEME_MODE, self.theme.mode_preference)
 
     # ---- 内部工具 ---------------------------------------------------
     def _page(self) -> tuple[QWidget, QVBoxLayout]:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(self._m.space_md, self._m.space_md, self._m.space_md, self._m.space_md)
-        layout.setSpacing(self._m.space_md)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         return page, layout
+
+    def _group(self, layout, title):
+        m = self._m
+        label = QLabel(title)
+        label.setProperty("variant", "secondary")
+        label.setWordWrap(True)
+        layout.addSpacing(m.space_xs)
+        layout.addWidget(label)
+        layout.addSpacing(m.settings_label_gap)
+        card = QWidget()
+        card.setProperty("role", "settingsCard")
+        card.setAccessibleName(title)
+        card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        body = QVBoxLayout(card)
+        body.setContentsMargins(m.space_lg + 1, m.settings_card_gap + 1, m.space_lg + 1, m.settings_card_gap + 1)
+        layout.addWidget(card)
+        layout.addSpacing(m.settings_card_gap)
+        return body
+
+    def _field(self, layout, title, control):
+        label = QLabel(title)
+        label.setBuddy(control)
+        control.setAccessibleName(title)
+        control.setMinimumWidth(self._m.settings_field_width)
+        layout.addLayout(WrappingRow.widgets(label, control))
 
     def _read_temp_root(self) -> Path:
         raw = str(self.settings.value(KEY_TEMP_ROOT, "") or "").strip()

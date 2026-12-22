@@ -102,6 +102,7 @@ class NotesView(MarkdownView):
         else:
             self.setPlainText(tr("此版本没有提供更新说明。"))
         self._set_leading()
+        self.moveCursor(QTextCursor.MoveOperation.Start)
         self.verticalScrollBar().setValue(0)
 
 

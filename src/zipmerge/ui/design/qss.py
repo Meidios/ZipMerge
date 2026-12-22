@@ -53,8 +53,10 @@ def token_map(
         "text_primary": palette.text_primary,
         "text_secondary": palette.text_secondary,
         "text_disabled": palette.text_disabled,
+        "disabled_fill": palette.disabled_fill,
+        "disabled_edge": palette.disabled_edge,
         "accent": palette.accent,
-        "accent_fill": palette.accent_fill,
+        "accent_edge": palette.accent_edge,
         "accent_text": palette.accent_text,
         "link": palette.link,
         "accent_hover": palette.accent_hover,
@@ -75,8 +77,12 @@ def token_map(
         "overlay": rgba(palette.base, .72),
         "nav_icon": f"{metrics.nav_icon}px",
         "nav_padding_x": f"{metrics.space_tight - 1}px",
-        "check_fill": "#FFFFFF" if palette.mode == "light" else "#3B3B3B",
-        "check_edge": "#767676" if palette.mode == "light" else "#858585",
+        "check_fill": palette.card if palette.mode == "light" else "#3B3B3B",
+        "check_edge": palette.border_strong if palette.mode == "light" else "#858585",
+        "check_hover_edge": "#4F4F4F" if palette.mode == "light" else "#ACACAC",
+        "check_pressed_edge": "#8D8D8D" if palette.mode == "light" else "#6E6E6E",
+        "check_hover_fill": palette.accent_hover if palette.mode == "light" else "#DFF2FE",
+        "check_pressed_fill": palette.accent_pressed if palette.mode == "light" else "#71C8FC",
         "scrollbar": palette.scrollbar,
         "tooltip": palette.tooltip,
         # 度量
@@ -136,7 +142,7 @@ QScrollArea#renameRulesArea, QWidget#renameRulesViewport, QWidget#renameRulesCon
     background-color: $base;
 }
 QWidget#panelTransition, QWidget#dropOutline {
-    background: transparent; border: 2px solid $accent; border-radius: $radius_panel;
+    background: transparent; border: 2px solid $accent_edge; border-radius: $radius_panel;
 }
 QWidget#dropOutline { border-radius: $radius_control; }
 QWidget[role="panel"] {
@@ -170,7 +176,7 @@ QWidget#temporaryArchiveCard {
     border: 1px solid $divider;
     border-radius: $radius_control;
 }
-QWidget#temporaryArchiveCard[state="ready"] { border-color: $accent; }
+QWidget#temporaryArchiveCard[state="ready"] { border-color: $accent_edge; }
 QWidget#temporaryArchiveCard[state="stale"] { border-color: $warning; }
 QWidget#temporaryArchiveCard[state="missing"] { border-color: $danger; }
 QFrame[role="separator"] { background-color: $divider; border: none; }
@@ -192,7 +198,7 @@ QLabel[variant="danger"] { color: $danger; }
 QLabel[variant="warning"] { color: $warning; }
 QLabel[variant="success"] { color: $success; }
 QLabel[variant="glyph"] { font-family: "$icon_family"; color: $text_secondary; }
-QLabel[variant="glyph"][on="accent"] { color: $accent; }
+QLabel[variant="glyph"][on="accent"] { color: $accent_edge; }
 QLabel[role="badge"] {
     background-color: $source_badge;
     color: #FFFFFF;
@@ -212,11 +218,11 @@ QPushButton {
 }
 QPushButton:hover { background-color: $hover; border-color: $text_secondary; }
 QPushButton:pressed { background-color: $pressed; border-color: $text_secondary; }
-QPushButton:disabled { color: $text_disabled; border-color: $border_subtle; background-color: $base; }
-QPushButton[variant="primary"] { background-color: $accent_fill; color: $on_accent; border-color: $accent; font-weight: 600; }
+QPushButton:disabled { color: $text_disabled; border-color: $disabled_edge; background-color: $disabled_fill; }
+QPushButton[variant="primary"] { background-color: $accent; color: $on_accent; border-color: $accent_edge; font-weight: 600; }
 QPushButton[variant="primary"]:hover { background-color: $accent_hover; color: $on_accent_hover; }
 QPushButton[variant="primary"]:pressed { background-color: $accent_pressed; color: $on_accent_pressed; }
-QPushButton[variant="primary"]:disabled { background-color: $base; border-color: $border_subtle; color: $text_disabled; }
+QPushButton[variant="primary"]:disabled { background-color: $disabled_fill; border-color: $disabled_edge; color: $text_disabled; }
 QPushButton[variant="danger"] { background-color: $danger_bg; color: $text_primary; border-color: $danger; }
 QPushButton[variant="danger"]:pressed { background-color: $danger; color: $on_danger; }
 QPushButton[variant="ghost"] { background-color: transparent; border-color: transparent; }
@@ -275,7 +281,7 @@ QToolButton#includeDate:pressed { background: $pressed; }
 QLineEdit:hover, QPlainTextEdit:hover, QTextEdit:hover { border-color: $text_secondary; }
 QLineEdit[keyboardFocus="true"]:focus, QPlainTextEdit[keyboardFocus="true"]:focus,
 QTextEdit[keyboardFocus="true"]:focus { background-color: $hover; }
-QLineEdit:disabled, QPlainTextEdit:disabled { color: $text_disabled; background-color: $base; }
+
 QPlainTextEdit[role="mono"], QTextEdit[role="mono"] { font-family: "$mono_family"; }
 
 QComboBox {
@@ -314,6 +320,9 @@ QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-origin: border; 
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: $glyph_chevron_up; width: 12px; height: 12px; }
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: $glyph_chevron_down; width: 12px; height: 12px; }
 
+QLineEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled {
+    color: $text_disabled; background-color: $disabled_fill; border-color: $disabled_edge;
+}
 QCheckBox, QRadioButton { spacing: $space_sm; background: transparent; border: 1px solid transparent; border-radius: $radius_small; }
 QCheckBox::indicator, QRadioButton::indicator {
     width: 13px;
@@ -322,13 +331,15 @@ QCheckBox::indicator, QRadioButton::indicator {
     background-color: $check_fill;
 }
 QCheckBox::indicator { border-radius: 2px; }
-QCheckBox::indicator:hover { border-color: $text_secondary; }
-QCheckBox::indicator:checked { background-color: $accent_fill; border-color: $accent; image: $glyph_check; }
-QCheckBox::indicator:checked:hover { background-color: $accent_hover; }
-QCheckBox::indicator:disabled { background-color: $base; border-color: $border_subtle; }
+QCheckBox::indicator:hover { border-color: $check_hover_edge; }
+QCheckBox::indicator:pressed { border-color: $check_pressed_edge; }
+QCheckBox::indicator:checked { background-color: $accent; border-color: $accent_edge; image: $glyph_check; }
+QCheckBox::indicator:checked:hover { background-color: $check_hover_fill; }
+QCheckBox::indicator:checked:pressed { background-color: $check_pressed_fill; }
+QCheckBox::indicator:disabled { background-color: $disabled_fill; border-color: $disabled_edge; }
 QRadioButton::indicator { border-radius: 8px; }
-QRadioButton::indicator:hover { border-color: $accent; }
-QRadioButton::indicator:checked { border-color: $accent; background-color: $card; image: $glyph_radio; }
+QRadioButton::indicator:hover { border-color: $accent_edge; }
+QRadioButton::indicator:checked { border-color: $accent_edge; background-color: $card; image: $glyph_radio; }
 QCheckBox[keyboardFocus="true"]::indicator:focus, QRadioButton[keyboardFocus="true"]::indicator:focus { border-color: $text_primary; }
 
 /* 列表与树 */
@@ -351,10 +362,6 @@ QTreeView::item:selected, QListView::item:selected {
     background-color: $selection;
     color: $text_primary;
 }
-/* Keep the accent marker on flat lists, away from target ancestor cells. */
-QWidget#sourcePanel QTreeView::item:selected, QListView::item:selected {
-    border-left: 2px solid $accent;
-}
 QTreeView::branch { background: transparent; }
 /* An opaque fill prevents native selection markers in ancestor branch cells. */
 QTreeView::branch:selected { background-color: $selection_solid; border: none; }
@@ -363,17 +370,39 @@ QTreeView::branch:open:has-children { image: $glyph_branch_down; }
 
 QHeaderView { background-color: $layer; border: none; }
 QTreeView#targetTree::item, QWidget#sourcePanel QTreeView::item { min-height: $row_height; padding: 0 $space_xs; border-radius: 0; }
-QWidget#sourcePanel QTreeView::item:selected:!active { background-color: $hover; border-left-color: $border_strong; }
+QWidget#sourcePanel QTreeView::item:selected:!active { background-color: $hover; }
 QTreeView#targetTree::item:selected { background-color: $selection_solid; }
 QListWidget#settingsNavigation {
     background: $card; border: 1px solid $divider; border-radius: $radius_section;
     padding: $space_xs $nav_padding_x;
 }
-QStackedWidget#settingsContents {
-    background: $canvas; border: 1px solid $divider; border-radius: $radius_section;
-    padding: $space_xs;
+QWidget#settingsChrome { background: $chrome; }
+QWidget#settingsPanel { background: $canvas; border: 1px solid $divider; border-radius: $radius_section; }
+QStackedWidget#settingsContents, QScrollArea#settingsPage, QWidget[role="settingsPage"] {
+    background: $canvas; border: none;
 }
-QScrollArea#settingsPage, QWidget[role="settingsPage"] { background: $canvas; }
+QDialog[settingsDialog="true"] QPushButton { min-height: 21px; padding: 3px 9px; }
+QDialog[settingsDialog="true"] QPushButton[role="projectLink"],
+QDialog[settingsDialog="true"] QPushButton[role="shortcutRow"] { padding: 0; }
+QWidget#settingsPanel QLineEdit, QWidget#settingsPanel QComboBox, QWidget#settingsPanel QSpinBox {
+    min-height: 29px;
+}
+QWidget#settingsPanel QToolButton#browseFolder { min-width: 20px; min-height: 20px; }
+QWidget#settingsPanel QWidget#themeChoice {
+    background: $card; border: 1px solid $border_strong; border-radius: $radius_control;
+}
+QWidget#settingsPanel QWidget#themeChoice QPushButton {
+    background: transparent; border: 1px solid transparent; border-radius: $radius_small;
+    padding: 0 3px; min-height: 23px;
+}
+QWidget#settingsPanel QWidget#themeChoice QPushButton:hover { background: $hover; }
+QWidget#settingsPanel QWidget#themeChoice QPushButton:pressed { background: $pressed; }
+QWidget#settingsPanel QWidget#themeChoice QPushButton:checked {
+    background: $accent; color: $on_accent; font-weight: 600;
+}
+QWidget#settingsPanel QWidget#themeChoice QPushButton[keyboardFocus="true"]:focus {
+    border-color: $text_primary;
+}
 QFrame[role="infoCard"], QFrame[role="editorCard"], QPushButton[role="projectLink"] {
     background: $layer; border: 1px solid $divider; border-radius: $radius_panel;
 }
@@ -390,7 +419,6 @@ QPushButton[variant="textLink"] { background: transparent; border: 1px solid tra
 QPushButton[role="projectLink"]:hover, QPushButton[variant="textLink"]:hover { background: $hover; }
 QWidget[role="settingsCard"] {
     background: $layer; border: 1px solid $divider; border-radius: $radius_panel;
-    padding: $space_sm;
 }
 QWidget#outputPath {
     background: $card; border: 1px solid $border_strong; border-radius: $radius_control;
@@ -443,7 +471,7 @@ QTabBar::tab:hover { background-color: $hover; color: $text_primary; }
 QTabBar::tab:selected {
     background-color: $layer;
     color: $text_primary;
-    border-bottom: 2px solid $accent;
+    border-bottom: 2px solid $accent_edge;
 }
 QTabBar::close-button { image: $glyph_close; subcontrol-position: right; }
 QTabBar::close-button:hover { background-color: $hover; border-radius: 3px; }
@@ -504,11 +532,11 @@ QToolBar#mainToolBar QToolButton:hover { background: $hover; border-color: $text
 QToolBar#mainToolBar QToolButton:pressed { background: $pressed; }
 QToolBar#mainToolBar QToolButton[keyboardFocus="true"]:focus:!pressed:!checked { background-color: $border_subtle; }
 QToolBar#mainToolBar QToolButton[emptySession="true"] {
-    background: $accent_fill; color: $on_accent; border-color: $accent_fill;
+    background: $accent; color: $on_accent; border-color: $accent;
 }
 QToolBar#mainToolBar QToolButton[emptySession="true"]:hover { background: $accent_hover; color: $on_accent_hover; }
 QToolBar#mainToolBar QToolButton[emptySession="true"]:pressed { background: $accent_pressed; }
-QToolBar#mainToolBar QToolButton:disabled { background: $base; border-color: $border_subtle; }
+QToolBar#mainToolBar QToolButton:disabled { background: $disabled_fill; border-color: $disabled_edge; }
 QToolBar::separator { width: 1px; background-color: $divider; margin: $space_xs; }
 QToolBar#mainToolBar QToolButton[keyboardFocus="true"]:focus:!pressed:!checked,
 QToolButton#editNamingTemplate[keyboardFocus="true"]:focus,
@@ -531,7 +559,7 @@ QProgressBar {
 }
 QProgressBar::chunk { background-color: $accent; border-radius: 3px; }
 QProgressBar#taskProgress { background: $border_subtle; border-radius: 4px; }
-QProgressBar#taskProgress::chunk { background: $accent_fill; border-radius: 4px; }
+QProgressBar#taskProgress::chunk { background: $accent; border-radius: 4px; }
 
 QSlider { border: 1px solid transparent; border-radius: $radius_small; }
 QSlider::groove:horizontal { height: 4px; background: $canvas; border: 1px solid $border_subtle; border-radius: 2px; }

@@ -575,7 +575,7 @@ class WaveformView(QWidget):
                 painter.drawText(gap, round(channel * lane_height) + painter.fontMetrics().ascent() + gap,
                                  ("L", "R")[channel])
         if self._peaks is not None:
-            painter.setPen(QPen(qcolor(palette.accent), 2))
+            painter.setPen(QPen(qcolor(palette.accent_edge), 2))
             painter.drawLine(head, 0, head, height - 1)
 
     def _draw_ruler(self, painter, width: int, top: int, duration: float) -> None:

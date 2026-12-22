@@ -40,7 +40,7 @@ class _NavigationDelegate(QStyledItemDelegate):
         keyboard = False
         if item.state & QStyle.StateFlag.State_Selected:
             keyboard = view.hasFocus() and view.property("keyboardFocus")
-            surface = colors.border_strong if keyboard else colors.border_subtle
+            surface = colors.selection_solid if colors.mode == "light" else colors.divider
         elif item.state & QStyle.StateFlag.State_MouseOver:
             surface = colors.hover
 

@@ -967,7 +967,7 @@ class ExportBar(QWidget):
         self._date_button.setAccessibleName(self._date_toggle.toolTip())
         self._date_toggle.setIcon(design_icon(
             "calendar_checkmark" if enabled else "calendar_cancel", self._date_button.iconSize().width(),
-            self._palette.accent if enabled else self._palette.text_secondary))
+            self._palette.accent_edge if enabled else self._palette.text_secondary))
 
     def _on_date_toggled(self) -> None:
         self._update_date_icon()

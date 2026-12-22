@@ -41,7 +41,6 @@ from zipmerge.ui.main_window import (  # noqa: E402
 )
 from zipmerge.ui.target_model import MIME_NODES  # noqa: E402
 from zipmerge.util.settings import (  # noqa: E402
-    KEY_ACCENT,
     KEY_LAYOUT,
     KEY_LAYOUT_SIZES,
     KEY_PREVIEW_PANEL_VISIBLE,
@@ -611,22 +610,27 @@ class MainWindowTests(unittest.TestCase):
 
     # ---- 主题下发 ---------------------------------------------------
     def test_first_tab_receives_theme_palette(self) -> None:
-        # 回归：_apply_theme() 早于首个 new_tab()，标签页曾保留构造函数的默认强调色
-        self.settings.set_value(KEY_ACCENT, "#123456")
-        self.settings.set_value(KEY_THEME_MODE, "dark")
+        # 面板构造时默认深色。旧版强调色和密度不得覆盖新主题。
+        self.settings.set_value("appearance/accent", "#123456")
+        self.settings.set_value("appearance/density", "compact")
+        self.settings.set_value(KEY_THEME_MODE, "light")
         window = MainWindow(settings=self.settings, theme=ThemeService())
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.close)
         tab = window.current_tab()
-        display_accent = window.theme.palette().accent
-        self.assertNotEqual(display_accent, "#123456")
-        self.assertEqual(tab.preview_panel._palette.accent, display_accent)
-        self.assertEqual(tab.preview_panel._audio._palette.accent, display_accent)
+        palette = window.theme.palette()
+        self.assertEqual(palette.mode, "light")
+        self.assertEqual(palette.accent, "#1C6096")
+        self.assertEqual(window.theme.metrics().row_height, 32)
+        self.assertEqual(tab.preview_panel._palette, palette)
+        self.assertEqual(tab.preview_panel._audio._palette, palette)
 
         fresh = window.new_tab()
-        self.assertEqual(fresh.source_panel._palette.accent, display_accent)
-        self.assertEqual(fresh.target_panel._palette.accent, display_accent)
-        self.assertEqual(fresh.preview_panel._palette.accent, display_accent)
+        self.assertEqual(fresh.source_panel._palette, palette)
+        self.assertEqual(fresh.target_panel._palette, palette)
+        self.assertEqual(fresh.preview_panel._palette, palette)
+        window.theme.set_font_scale(120)
+        self.assertEqual(self.settings.value("appearance/density"), "compact")
 
     # ---- 布局 -------------------------------------------------------
     def test_layout_switch_rebuilds_splitter(self) -> None:

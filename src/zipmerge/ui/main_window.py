@@ -42,8 +42,6 @@ from ..core import MergeSession
 from ..util.delivery_log import delivery_log, error_codes
 from ..util.settings import (
     DEFAULT_CLEAN_ON_CLOSE,
-    KEY_ACCENT,
-    KEY_DENSITY,
     KEY_LAYOUT,
     KEY_LAYOUT_SIZES,
     KEY_PREVIEW_PANEL_VISIBLE,
@@ -412,11 +410,7 @@ class MainWindow(QMainWindow):
         self._tabs.currentChanged.connect(self._on_tab_changed)
         self.theme.changed.connect(self._apply_theme)
         self.theme.metrics_changed.connect(self._apply_theme)
-        self.theme.mode_changed.connect(lambda mode: self.settings.set_value(KEY_THEME_MODE, mode))
-        self.theme.accent_changed.connect(self._on_accent_changed)
-        self.theme.metrics_changed.connect(
-            lambda _metrics: self.settings.set_value(KEY_DENSITY, self.theme.density)
-        )
+        self.theme.mode_changed.connect(self._commit_mode)
 
         self._apply_theme()
         self.new_tab()
@@ -425,12 +419,6 @@ class MainWindow(QMainWindow):
             self.winId()  # Establish the extended native frame before sizing the client.
         self.resize(1180, 720)
         self._restore_window_geometry()
-
-    def _on_accent_changed(self, _accent: str) -> None:
-        """只把「用户显式选择的强调色」写进设置；跟随系统时留空串。"""
-        self.settings.set_value(
-            KEY_ACCENT, "" if self.theme.accent_is_system else self.theme.accent
-        )
 
     # ---- 标签页 -----------------------------------------------------
     def current_tab(self) -> WorkspaceTab | None:
@@ -483,8 +471,7 @@ class MainWindow(QMainWindow):
         session = MergeSession(name=name, temp_root=self._temp_root)
         tab = WorkspaceTab(session, self.settings, self, volume=self._preview_volume)
         self.shortcuts.apply_tab(tab)
-        # 标签页在 __init__ 里晚于首次 _apply_theme() 创建，必须显式下发当前调色板，
-        # 否则面板会保留构造函数里的默认调色板（默认强调色）而不是系统强调色。
+        # 新标签在首次应用主题后创建，需要显式同步当前调色板。
         tab.set_palette(self.theme.palette())
         tab.source_panel.bind_extract_action(self.act_extract)
         tab.source_panel.selection_changed.connect(self._sync_actions)
@@ -1026,6 +1013,11 @@ class MainWindow(QMainWindow):
         self.settings.set_value(KEY_SOURCE_PANEL_VISIBLE, self._panel_visible["source"])
         self.settings.set_value(KEY_PREVIEW_PANEL_VISIBLE, self._panel_visible["preview"])
         self.settings.sync()
+
+    def _commit_mode(self, mode: str) -> None:
+        self.settings.set_value(KEY_THEME_MODE, mode)
+        # A settings preview may already have applied this palette.
+        self._mode_actions[mode].setChecked(True)
 
     def _apply_theme(self, *_args) -> None:
         stylesheet = self.theme.stylesheet() if self.theme.application is None else ""

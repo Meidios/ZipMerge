@@ -765,10 +765,6 @@
       <translation>開始序號</translation>
     </message>
     <message>
-      <source>强调色</source>
-      <translation>強調色</translation>
-    </message>
-    <message>
       <source>当前占用 {0}</source>
       <translation>目前佔用 {0}</translation>
     </message>
@@ -840,7 +836,7 @@
     </message>
     <message>
       <source>打开系统「默认应用」设置…</source>
-      <translation>開啟系統「預設應用程式」設定…</translation>
+      <translation>開啟「預設應用程式」設定…</translation>
     </message>
     <message>
       <source>执行重命名</source>
@@ -1603,8 +1599,8 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
       <translation>介面字級</translation>
     </message>
     <message>
-      <source>界面密度</source>
-      <translation>介面密度</translation>
+      <source>语言</source>
+      <translation>語言</translation>
     </message>
     <message>
       <source>界面语言</source>
@@ -1747,10 +1743,6 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
       <translation>系統整合</translation>
     </message>
     <message>
-      <source>紧凑</source>
-      <translation>緊湊</translation>
-    </message>
-    <message>
       <source>级别</source>
       <translation>等級</translation>
     </message>
@@ -1773,10 +1765,6 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
     <message>
       <source>自定义后缀</source>
       <translation>自定義副檔名</translation>
-    </message>
-    <message>
-      <source>舒适</source>
-      <translation>舒適</translation>
     </message>
     <message>
       <source>英文大写字母</source>
@@ -2025,10 +2013,6 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
       <translation>選擇暫存目錄</translation>
     </message>
     <message>
-      <source>选择强调色</source>
-      <translation>選擇強調色</translation>
-    </message>
-    <message>
       <source>选择视频即可预览</source>
       <translation>選擇影片即可預覽</translation>
     </message>
@@ -2039,10 +2023,6 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
     <message>
       <source>选择输出文件夹</source>
       <translation>選擇輸出資料夾</translation>
-    </message>
-    <message>
-      <source>选择颜色…（当前 {0}）</source>
-      <translation>選擇顏色…（目前 {0}）</translation>
     </message>
     <message>
       <source>递增版本号</source>
@@ -2873,10 +2853,6 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
       <translation>清理（立即生效）</translation>
     </message>
     <message>
-      <source>选色… {0}</source>
-      <translation>選色… {0}</translation>
-    </message>
-    <message>
       <source>已存在</source>
       <translation>已存在</translation>
     </message>
@@ -3023,6 +2999,26 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
     <message>
       <source>两个来源的同版安装包不一致，已停止更新。</source>
       <translation>兩個來源的同版安裝程式不一致，已停止更新。</translation>
+    </message>
+    <message>
+      <source>MEIDIOS 官网</source>
+      <translation>MEIDIOS 官網</translation>
+    </message>
+    <message>
+      <source>前往官网联系页</source>
+      <translation>前往官網聯絡頁</translation>
+    </message>
+    <message>
+      <source>查看联系邮箱，通过邮件反馈问题或建议。</source>
+      <translation>查看聯絡信箱，透過電子郵件回報問題或提出建議。</translation>
+    </message>
+    <message>
+      <source>无法打开 MEIDIOS 官网，请检查默认浏览器。</source>
+      <translation>無法開啟 MEIDIOS 官網，請檢查預設瀏覽器。</translation>
+    </message>
+    <message>
+      <source>了解 MEIDIOS 的创作工具和其他作品。</source>
+      <translation>瞭解 MEIDIOS 的創作工具和其他作品。</translation>
     </message>
   </context>
 </TS>

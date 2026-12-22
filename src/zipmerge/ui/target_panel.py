@@ -120,7 +120,7 @@ class TargetPanel(QWidget):
         self.view = TargetTreeView(self)
         self.view.copy_requested.connect(self.copy_selected)
         self.view.paste_requested.connect(self.paste)
-        self.view.selection_accent = QColor(self._palette.accent)
+        self.view.selection_accent = QColor(self._palette.accent_edge)
         self.view.setModel(self.model)
         self._drag_export = DragExportController(self.view, session)
         self.view.drag_starter = self._start_drag
@@ -217,7 +217,7 @@ class TargetPanel(QWidget):
         self._palette = palette
         self.batch_action.setIcon(design_icon("rename", 16, palette.text_secondary))
         self.cleanup_action.setIcon(design_icon("broom", 16, palette.text_secondary))
-        self.view.selection_accent = QColor(palette.accent)
+        self.view.selection_accent = QColor(palette.accent_edge)
         self.model.set_palette(palette)
         self.view.viewport().update()
 

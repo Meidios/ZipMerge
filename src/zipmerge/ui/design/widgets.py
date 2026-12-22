@@ -4,7 +4,7 @@ from html import escape
 
 from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QBoxLayout, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QBoxLayout, QCheckBox, QHBoxLayout, QLabel, QProgressBar, QSizePolicy, QVBoxLayout, QWidget
 
 from .icons import glyph
 from .fonts import tabular_font
@@ -51,6 +51,30 @@ class ParagraphLabel(QLabel):
         rich = f'<p style="margin:0; line-height:{leading}px">{content}</p>'
         if super().text() != rich:
             super().setText(rich)
+
+
+class WrappingCheckBox(QCheckBox):
+    """Keep the native indicator and keyboard behavior for multi-line labels."""
+
+    def __init__(self, text):
+        super().__init__()
+        self.setAccessibleName(text)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self._label = QLabel(text)
+        self._label.setWordWrap(True)
+        self._label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(M.icon_sm + M.space_inline, 0, 0, 0)
+        row.addWidget(self._label)
+
+    def sizeHint(self):  # noqa: N802
+        return self.layout().sizeHint()
+
+    def minimumSizeHint(self):  # noqa: N802
+        return self.layout().minimumSize()
+
+    def hitButton(self, pos):  # noqa: N802
+        return self.rect().contains(pos)
 
 
 class WrappingRow(QBoxLayout):

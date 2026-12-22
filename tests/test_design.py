@@ -20,11 +20,9 @@ from PySide6.QtWidgets import (  # noqa: E402
 )
 
 from zipmerge.ui.design import (  # noqa: E402
-    COMPACT,
     COMFORTABLE,
     DARK,
     DEFAULT_ACCENT,
-    DENSITIES,
     LIGHT,
     MODES,
     ThemeService,
@@ -32,11 +30,10 @@ from zipmerge.ui.design import (  # noqa: E402
     build_qss,
     glyph_png,
     icons,
-    metrics_for_density,
+    metrics_for_font_scale,
     palette_for,
     qss_glyph_urls,
     qcolor,
-    read_system_accent,
     read_system_mode,
     token_map,
 )
@@ -51,7 +48,6 @@ from zipmerge.ui.design.tokens import (  # noqa: E402
     lighten,
     luminance,
     mix,
-    normalize_accent,
     on_color,
     rgba,
 )
@@ -123,7 +119,6 @@ class KeyboardFocusCueTests(unittest.TestCase):
     def setUp(self):
         theme = ThemeService()
         theme.set_mode(DARK)
-        theme.set_accent(DEFAULT_ACCENT)
         self.colors = theme.palette()
         self.link = QColor(self.colors.link)
         self.window = QWidget()
@@ -194,7 +189,7 @@ class KeyboardFocusCueTests(unittest.TestCase):
         self.tabs.setFocus(Qt.FocusReason.TabFocusReason)
         tab_rect = self.tabs.tabRect(0)
         self.assertNotEqual(self.left_edge(self.tabs, tab_rect), self.link)
-        self.assertEqual(self.pixel(self.tabs, QPoint(tab_rect.center().x(), tab_rect.bottom())), QColor(self.colors.accent))
+        self.assertEqual(self.pixel(self.tabs, QPoint(tab_rect.center().x(), tab_rect.bottom())), QColor(self.colors.accent_edge))
         self.click(self.edit)
         self.assertNotEqual(self.left_edge(self.tabs, tab_rect), self.link)
         self.assertEqual(self.tabs.currentIndex(), 0)
@@ -215,7 +210,7 @@ class KeyboardFocusCueTests(unittest.TestCase):
         row = self.nav.visualItemRect(self.nav.currentItem())
         self.assertEqual(self.nav.currentRow(), 1)
         self.assertNotEqual(self.left_edge(self.nav.viewport(), row), self.link)
-        self.assertEqual(self.pixel(self.nav.viewport(), QPoint(row.right() - 12, row.center().y())), QColor(self.colors.border_strong))
+        self.assertEqual(self.pixel(self.nav.viewport(), QPoint(row.right() - 12, row.center().y())), QColor(self.colors.divider))
         self.click(self.edit)
         self.assertTrue(self.nav.currentItem().isSelected())
         self.assertNotEqual(self.left_edge(self.nav.viewport(), row), self.link)
@@ -351,12 +346,6 @@ class ColorMathTests(unittest.TestCase):
             with self.subTest(accent=accent):
                 self.assertGreaterEqual(self.contrast_ratio(on_color(accent), accent), 4.5)
 
-    def test_normalize_accent_falls_back(self) -> None:
-        self.assertEqual(normalize_accent(None), DEFAULT_ACCENT)
-        self.assertEqual(normalize_accent("zzz"), DEFAULT_ACCENT)
-        self.assertEqual(normalize_accent("#0078d4"), "#0078D4")
-        self.assertEqual(normalize_accent("0078D4"), "#0078D4")
-
 
 class TokenTests(unittest.TestCase):
     @staticmethod
@@ -366,14 +355,17 @@ class TokenTests(unittest.TestCase):
         )
         return (lighter + 0.05) / (darker + 0.05)
 
-    def test_modes_and_densities_registered(self) -> None:
+    def test_comfortable_spacing_is_independent_of_font_scale(self) -> None:
         self.assertEqual(set(MODES), {DARK, LIGHT})
-        self.assertEqual(set(DENSITIES), {"comfortable", "compact"})
-        self.assertEqual(metrics_for_density("nope"), COMFORTABLE)
+        self.assertIs(metrics_for_font_scale(), COMFORTABLE)
+        for scale in (80, 100, 120, 150):
+            m = metrics_for_font_scale(scale)
+            self.assertEqual((m.row_height, m.control_height, m.nav_tile_padding_y), (32, 32, 10))
+            self.assertEqual(m.font_body, round(14 * scale / 100))
 
     def test_palette_fields_filled_for_both_modes(self) -> None:
         for mode in MODES:
-            palette = palette_for(mode, "#0078D4")
+            palette = palette_for(mode)
             for field in fields(Palette):
                 value = getattr(palette, field.name)
                 self.assertIsInstance(value, str, field.name)
@@ -386,8 +378,8 @@ class TokenTests(unittest.TestCase):
         self.assertNotEqual(dark.text_primary, light.text_primary)
 
     def test_refreshed_palette_values(self) -> None:
-        dark = palette_for(DARK, "#4EA1FF")
-        light = palette_for(LIGHT, "#4EA1FF")
+        dark = palette_for(DARK)
+        light = palette_for(LIGHT)
         self.assertEqual(
             (dark.base, dark.chrome, dark.layer, dark.card, dark.canvas),
             ("#141416", "#1B1B1D", "#202022", "#252628", "#18181A"),
@@ -400,16 +392,19 @@ class TokenTests(unittest.TestCase):
         self.assertEqual(dark.border_strong, "#44484E")
         self.assertEqual(
             (light.base, light.chrome, light.layer, light.card, light.canvas),
-            ("#E5E9EE", "#EDF0F4", "#F4F6F9", "#F8FAFC", "#EEF2F6"),
+            ("#CDCAC5", "#DAD7D2", "#E6E3DE", "#F4F2EE", "#D1CEC9"),
         )
         self.assertEqual(
             (light.text_primary, light.text_secondary, light.text_disabled),
-            ("#1C232A", "#495766", "#7B8794"),
+            ("#242526", "#494947", "#75736F"),
         )
-        self.assertEqual(dark.accent, "#4EA1FF")
-        self.assertEqual(light.accent, "#4793E9")
-        self.assertEqual(dark.selection, "rgba(78, 161, 255, 0.18)")
-        self.assertEqual(light.selection, "rgba(71, 147, 233, 0.14)")
+        self.assertEqual(DEFAULT_ACCENT, "#A8DDFD")
+        self.assertEqual(dark.accent, DEFAULT_ACCENT)
+        self.assertEqual((light.accent, light.accent_hover, light.accent_pressed, light.on_accent),
+                         ("#1C6096", "#174E7F", "#103D64", "#FFFFFF"))
+        self.assertEqual((light.divider, light.border_strong, light.link), ("#ADA9A3", "#6D6B68", "#104D79"))
+        self.assertEqual(dark.selection, "rgba(168, 221, 253, 0.18)")
+        self.assertEqual(light.selection, "#AFD1EC")
 
     def test_text_contrast_across_primary_surfaces(self) -> None:
         for mode in MODES:
@@ -429,19 +424,14 @@ class TokenTests(unittest.TestCase):
                     self.contrast_ratio(palette.text_disabled, palette.layer), 3.0
                 )
 
-    def test_display_accent_is_visible_on_brightest_theme_surface(self) -> None:
+    def test_accent_edges_and_text_remain_visible_on_cards(self) -> None:
         for mode in MODES:
-            for raw in ("#4C4A48", "#0078D4", "#000000", "#FFFFFF", "#4EA1FF"):
-                with self.subTest(mode=mode, raw=raw):
-                    palette = palette_for(mode, raw)
-                    self.assertGreaterEqual(
-                        self.contrast_ratio(palette.accent, palette.card), 3.0
-                    )
-        self.assertNotEqual(palette_for(DARK, "#4C4A48").accent, "#4C4A48")
-        self.assertEqual(palette_for(LIGHT, "#4C4A48").accent, "#4C4A48")
+            palette = palette_for(mode)
+            self.assertGreaterEqual(self.contrast_ratio(palette.accent_edge, palette.card), 3.0)
+            self.assertGreaterEqual(self.contrast_ratio(palette.accent_text, palette.card), 4.5)
 
     def test_metrics_are_positive(self) -> None:
-        for metrics in (COMFORTABLE, COMPACT):
+        for metrics in (COMFORTABLE, metrics_for_font_scale(80), metrics_for_font_scale(150)):
             for field in fields(Metrics):
                 self.assertGreater(getattr(metrics, field.name), 0, field.name)
 
@@ -457,14 +447,14 @@ class QssTests(unittest.TestCase):
             self.assertEqual(tokens[field.name], getattr(palette, field.name))
 
     def test_token_map_covers_metrics(self) -> None:
-        tokens = token_map(palette_for(LIGHT), COMPACT)
+        tokens = token_map(palette_for(LIGHT), COMFORTABLE)
         required = {
             "radius_control", "radius_panel", "space_xs", "space_sm", "space_md",
             "space_lg", "space_xl", "font_small", "font_body", "font_subtitle",
             "font_title", "row_height", "control_height", "icon_sm", "icon_md", "icon_lg",
         }
         self.assertTrue(required.issubset(tokens))
-        self.assertEqual(tokens["row_height"], f"{COMPACT.row_height}px")
+        self.assertEqual(tokens["row_height"], f"{COMFORTABLE.row_height}px")
 
     def test_glyph_tokens_always_present(self) -> None:
         tokens = token_map(palette_for(DARK), COMFORTABLE)
@@ -474,11 +464,11 @@ class QssTests(unittest.TestCase):
 
     def test_qss_fully_substituted(self) -> None:
         for mode in MODES:
-            for density in DENSITIES:
-                palette = palette_for(mode, "#0F7B0F")
-                metrics = metrics_for_density(density)
+            for scale in (80, 100, 150):
+                palette = palette_for(mode)
+                metrics = metrics_for_font_scale(scale)
                 stylesheet = build_qss(palette, metrics, ui_family="Test UI", mono_family="Test Mono")
-                self.assertNotIn("$", stylesheet, f"{mode}/{density} 仍有未替换占位符")
+                self.assertNotIn("$", stylesheet, f"{mode}/{scale} 仍有未替换占位符")
                 self.assertIn(palette.accent, stylesheet)
                 self.assertIn("Test UI", stylesheet)
                 self.assertGreater(len(stylesheet), 5000)
@@ -492,8 +482,8 @@ class QssTests(unittest.TestCase):
         self.assertIn("alternate-background-color: #202022", stylesheet)
         self.assertIn("QHeaderView { background-color: #202022", stylesheet)
         self.assertIn("background-color: #18181A", stylesheet)
-        self.assertIn("border-left: 2px solid", stylesheet)
-        self.assertIn(f"border-bottom: 2px solid {palette.accent}", stylesheet)
+        self.assertNotIn("border-left: 2px solid", stylesheet)
+        self.assertIn(f"border-bottom: 2px solid {palette.accent_edge}", stylesheet)
         self.assertIn('QWidget#temporaryArchiveCard[state="ready"]', stylesheet)
         self.assertIn('QWidget#temporaryArchiveCard[state="stale"]', stylesheet)
         self.assertIn('QWidget#temporaryArchiveCard[state="missing"]', stylesheet)
@@ -503,15 +493,16 @@ class QssTests(unittest.TestCase):
         self.assertIn("QStatusBar#sessionStatus { background: transparent", stylesheet)
         self.assertIn("QGroupBox {\n    background-color: #202022", stylesheet)
 
-    def test_framenote_fill_and_readable_links_survive_accent_overrides(self) -> None:
+    def test_fixed_fill_and_readable_links(self) -> None:
         for mode in MODES:
-            for color in (DEFAULT_ACCENT, "#000000", "#FFFFFF", "#0078D4", "#F5C54A"):
-                palette = palette_for(mode, color)
-                self.assertEqual(palette.accent_fill, color)
-                for surface in (palette.card, palette.chrome, palette.layer, palette.canvas,
-                                palette.base, palette.hover, palette.pressed):
-                    self.assertGreaterEqual(ColorMathTests.contrast_ratio(palette.link, surface), 4.5)
-                self.assertGreaterEqual(ColorMathTests.contrast_ratio(palette.on_accent, palette.accent_fill), 4.5)
+            palette = palette_for(mode)
+            self.assertIn(f"background-color: {palette.accent};", build_qss(palette, COMFORTABLE))
+            for surface in (palette.card, palette.chrome, palette.layer, palette.canvas,
+                            palette.base, palette.hover, palette.pressed):
+                self.assertGreaterEqual(ColorMathTests.contrast_ratio(palette.link, surface), 4.5)
+            for fill in (palette.accent, palette.accent_hover, palette.accent_pressed):
+                self.assertGreaterEqual(ColorMathTests.contrast_ratio(on_color(fill), fill), 4.5)
+            self.assertEqual(palette.on_accent, on_color(palette.accent))
 
     def test_missing_token_raises(self) -> None:
         with self.assertRaises(KeyError):
@@ -614,7 +605,7 @@ class ThemeServiceTests(unittest.TestCase):
 
     def test_default_follows_system(self) -> None:
         self.assertEqual(self.service.effective_mode, read_system_mode())
-        self.assertTrue(self.service.accent_is_system)
+        self.assertEqual(self.service.palette(), palette_for(self.service.effective_mode))
 
     def test_mode_switch_emits_and_updates_palette(self) -> None:
         seen: list[Palette] = []
@@ -628,19 +619,20 @@ class ThemeServiceTests(unittest.TestCase):
         self.service.set_mode(target)  # 重复设置不重复发信号
         self.assertEqual(len(seen), 1)
 
-    def test_density_switch_updates_metrics(self) -> None:
+    def test_font_scale_updates_comfortable_metrics_once(self) -> None:
         seen: list[Metrics] = []
         self.service.metrics_changed.connect(seen.append)
-        self.service.set_density("compact")
-        self.assertEqual(self.service.metrics().row_height, COMPACT.row_height)
-        self.assertEqual(len(seen), 1)
+        self.service.set_font_scale(120)
+        self.service.set_font_scale(120)
+        self.assertEqual(seen, [metrics_for_font_scale(120)])
+        self.assertEqual(self.service.metrics().row_height, COMFORTABLE.row_height)
 
-    def test_accent_override_and_reset(self) -> None:
-        self.service.set_accent("#ff0000")
-        self.assertFalse(self.service.accent_is_system)
-        self.assertEqual(self.service.palette().accent, "#FF0000")
-        self.service.set_accent(None)
-        self.assertTrue(self.service.accent_is_system)
+    def test_system_mode_refresh_uses_fixed_theme_palette(self) -> None:
+        for mode in MODES:
+            with patch("zipmerge.ui.design.theme.read_system_mode", return_value=mode):
+                self.service.refresh()
+            self.assertEqual(self.service.palette().mode, mode)
+            self.assertEqual(self.service.palette(), palette_for(mode))
 
     def test_stylesheet_usable(self) -> None:
         stylesheet = self.service.stylesheet()
@@ -651,10 +643,6 @@ class ThemeServiceTests(unittest.TestCase):
 class PlatformTests(unittest.TestCase):
     def test_system_mode_is_known_value(self) -> None:
         self.assertIn(read_system_mode(), MODES)
-
-    def test_system_accent_is_hex(self) -> None:
-        accent = read_system_accent()
-        self.assertRegex(accent, r"^#[0-9A-F]{6}$")
 
     def test_dwm_effects_degrade_silently(self) -> None:
         result = apply_window_effects(0, dark=True)

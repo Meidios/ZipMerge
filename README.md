@@ -34,7 +34,7 @@ ZipMerge 是面向 Windows 的多压缩包合并与整理工具。把多个压�
 | ZIP / 7z 导出 | 密码保护、冲突检查、后台进度和取消；ZIP 中文文件名按 UTF-8 写入 |
 | 临时交付包 | 生成后直接拖出，支持独立只读查看实际包内容；关闭会话后清理 |
 | Windows 集成 | 添加到当前合并会话、打开压缩包、解压到此处、文件或文件夹压缩为 ZIP |
-| 桌面外观 | 深色 / 浅色主题、系统强调色、两套工作区布局、窗口与布局记忆 |
+| 桌面外观 | 深色与微暖灰浅色主题、实时主题预览、可调字号、两套工作区布局、窗口与布局记忆 |
 
 ## 格式与平台
 
@@ -45,7 +45,7 @@ ZipMerge 是面向 Windows 的多压缩包合并与整理工具。把多个压�
 | 平台 | Windows 10 / 11，x64；主要在 Windows 11 验证 |
 | 界面语言 | 默认跟随系统；可在「设置 → 常规」选择简体中文、繁體中文或 English，重启后生效 |
 | 实现 | Python 3.13、PySide6 / Qt Widgets、Pillow、独立 7-Zip 引擎 |
-| 当前版本 | [0.1.27 正式版](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.27) |
+| 当前版本 | [0.1.28 正式版](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.28) |
 
 RAR 仅作只读输入，不支持生成 RAR；加密 RAR、多卷 RAR及恢复记录尚未专项验证。音视频格式能否播放取决于 Qt Multimedia 随附的 FFmpeg 后端及素材编码，不能保证所有编码均可预览。
 

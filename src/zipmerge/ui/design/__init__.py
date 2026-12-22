@@ -14,14 +14,12 @@ from .fonts import mono_family, mono_font, register_fonts, ui_family, ui_font
 from .icons import glyph, glyph_font, glyph_png, icon, icons, qcolor, qss_glyph_urls
 from .motion import animate, animate_height, animations_enabled, fade_in, set_animations_enabled
 from .qss import build_qss, token_map
-from .theme import MODE_SYSTEM, THEME_MODES, ThemeService, read_system_accent, read_system_mode
+from .theme import MODE_SYSTEM, THEME_MODES, ThemeService, read_system_mode
 from .tokens import (
     COMFORTABLE,
-    COMPACT,
     DARK,
     DEFAULT_ACCENT,
     DEFAULT_FONT_SCALE,
-    DENSITIES,
     FONT_SCALE_MAX,
     FONT_SCALE_MIN,
     FONT_SCALE_STEP,
@@ -30,17 +28,15 @@ from .tokens import (
     Metrics,
     Palette,
     clamp_font_scale,
-    metrics_for_density,
+    metrics_for_font_scale,
     palette_for,
 )
 
 __all__ = [
     "COMFORTABLE",
-    "COMPACT",
     "DARK",
     "DEFAULT_ACCENT",
     "DEFAULT_FONT_SCALE",
-    "DENSITIES",
     "DWMSBT_MAINWINDOW",
     "DWMSBT_NONE",
     "FONT_SCALE_MAX",
@@ -65,13 +61,12 @@ __all__ = [
     "glyph_png",
     "icon",
     "icons",
-    "metrics_for_density",
+    "metrics_for_font_scale",
     "mono_family",
     "mono_font",
     "palette_for",
     "qcolor",
     "qss_glyph_urls",
-    "read_system_accent",
     "read_system_mode",
     "register_fonts",
     "set_animations_enabled",

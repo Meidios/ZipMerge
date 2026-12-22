@@ -30,9 +30,9 @@ from zipmerge.ui.design import ThemeService  # noqa: E402
 from zipmerge.ui.settings_dialog import SettingsDialog  # noqa: E402
 from zipmerge.util.paths import ARCHIVE_SUFFIXES, set_extra_archive_suffixes  # noqa: E402
 from zipmerge.util.settings import (  # noqa: E402
-    KEY_DENSITY,
     KEY_EXTRACT_HERE_WRAP_FLAT,
     KEY_FONT_SCALE,
+    KEY_THEME_MODE,
     KEY_LAYOUT,
     KEY_OUTPUT_DIR,
     KEY_OUTPUT_FORMAT,
@@ -117,7 +117,8 @@ class SettingsDialogTests(unittest.TestCase):
         image = viewport.grab().toImage()
         ratio = image.devicePixelRatio()
         x = round((rows[0].right() - 14) * ratio)
-        selected = QColor(self.theme.palette().border_subtle)
+        selected = QColor(self.theme.palette().selection_solid if self.theme.effective_mode == "light"
+                          else self.theme.palette().divider)
         tile = [y for y in range(rows[0].height()) if image.pixelColor(x, round(y * ratio)) == selected]
         self.assertEqual(tile, list(range(2, 39)))
 
@@ -126,7 +127,7 @@ class SettingsDialogTests(unittest.TestCase):
         dialog.show()
         QApplication.processEvents()
         nav = dialog._navigation
-        self.assertLess(nav.geometry().right(), dialog._pages.geometry().left())
+        self.assertLess(nav.geometry().right(), dialog._panel.geometry().left())
         self.assertEqual(nav.count(), dialog._pages.count())
         self.assertEqual(nav.currentRow(), 0)
         self.assertIs(dialog.focusWidget(), nav)
@@ -218,6 +219,8 @@ class SettingsDialogTests(unittest.TestCase):
         with mock.patch.object(settings_info.QDesktopServices, "openUrl", return_value=True) as open_url:
             feedback.issues.click()
             self.assertEqual(open_url.call_args.args[0].toString(), HOMEPAGE + "/issues/new/choose")
+            feedback.contact.click()
+            self.assertEqual(open_url.call_args.args[0].toString(), "https://www.meidios.cc/#contact")
             self.assertFalse(feedback.directory.exists())
             feedback.open_log.click()
             self.assertEqual(Path(open_url.call_args.args[0].toLocalFile()), feedback.directory)
@@ -226,9 +229,18 @@ class SettingsDialogTests(unittest.TestCase):
             self.assertEqual(json.loads(report.read_text("utf-8"))["app"], "ZipMerge")
             dialog.about_page.home.click()
             self.assertEqual(open_url.call_args.args[0].toString(), HOMEPAGE)
+            dialog.about_page.website.click()
+            self.assertEqual(open_url.call_args.args[0].toString(), "https://www.meidios.cc/")
             open_url.return_value = False
             feedback.issues.click()
             self.assertIn("GitHub", feedback.message.text())
+            for page, button in ((feedback, feedback.contact), (dialog.about_page, dialog.about_page.website)):
+                open_url.return_value = False
+                button.click()
+                self.assertIn("MEIDIOS", page.message.text())
+                open_url.return_value = True
+                button.click()
+                self.assertEqual(page.message.text(), "")
 
     def test_sidebar_keeps_edits_and_scroll_position_until_cancel(self) -> None:
         dialog = self._dialog()
@@ -286,6 +298,55 @@ class SettingsDialogTests(unittest.TestCase):
         dialog = self._dialog()
         self.assertEqual(dialog._status_label.text(), "当前尚未注册系统集成。")
 
+    def test_settings_columns_and_theme_preview_cancel(self):
+        self.theme.set_mode("dark")
+        dialog = self._dialog()
+        dialog.resize(820, 700)
+        dialog._navigation.setCurrentRow(dialog._page_rows["general"])
+        dialog.show()
+        QApplication.processEvents()
+        nav, panel = dialog._navigation, dialog._panel
+        self.assertEqual((nav.x(), nav.width(), panel.x(), panel.width()), (12, 160, 182, 626))
+        self.assertEqual((nav.y(), nav.height()), (panel.y(), panel.height()))
+        self.assertEqual(dialog._pages.mapTo(dialog, QPoint()).x(), 195)
+        self.assertEqual(dialog._save.mapTo(dialog, dialog._save.rect().bottomRight()), QPoint(794, 675))
+        modes = dialog._modes
+        self.assertEqual(len({b.width() for b in modes.buttons()}), 1)
+        QTest.mouseClick(modes.button(1), Qt.MouseButton.LeftButton)
+        self.assertEqual(self.theme.palette().chrome, "#DAD7D2")
+        self.assertEqual(dialog._save.property("variant"), "primary")
+        self.assertEqual(self.theme.mode_preference, "dark")
+        dialog.reject()
+        self.assertEqual(self.theme.palette().chrome, "#1B1B1D")
+        self.assertFalse(self.settings.contains(KEY_THEME_MODE))
+
+    def test_general_page_ignores_retired_appearance_preferences(self):
+        from PySide6.QtWidgets import QComboBox, QLabel
+
+        self.settings.set_value(KEY_THEME_MODE, "dark")
+        self.settings.set_value("appearance/accent", "#2FA6E6")
+        self.settings.set_value("appearance/density", "compact")
+        self.theme.restore(self.settings)
+        dialog = self._dialog()
+        page = dialog._pages.widget(dialog._page_rows["general"])
+        labels = {label.text() for label in page.findChildren(QLabel)}
+        self.assertFalse(labels.intersection({"强调色", "界面密度"}))
+        self.assertFalse(any(combo.findData("compact") >= 0 for combo in page.findChildren(QComboBox)))
+        self.assertEqual(self.theme.palette().accent, "#A8DDFD")
+        self.assertEqual(self.theme.metrics().nav_tile_padding_y, 10)
+        dialog._modes.button(1).click()
+        self.assertEqual(self.theme.effective_mode, "light")
+        self.assertEqual(self.settings.value(KEY_THEME_MODE), "dark")
+        dialog._font_spin.setValue(150)
+        dialog.apply()
+        self.assertEqual(self.theme.palette().mode, "light")
+        self.assertEqual(self.theme.palette().accent, "#1C6096")
+        self.assertEqual(self.settings.value(KEY_THEME_MODE), "light")
+        self.assertEqual(self.theme.metrics().font_body, 21)
+        self.assertEqual(self.theme.metrics().nav_tile_padding_y, 10)
+        self.assertEqual(self.settings.value("appearance/accent"), "#2FA6E6")
+        self.assertEqual(self.settings.value("appearance/density"), "compact")
+
     # ---- 落盘 -------------------------------------------------------
     def test_apply_registers_checked_and_persists_settings(self) -> None:
         dialog = self._dialog()
@@ -294,7 +355,6 @@ class SettingsDialogTests(unittest.TestCase):
         dialog._add_session_check.setChecked(True)
         dialog._open_with_check.setChecked(False)
 
-        self._set_combo(dialog._density_combo, "compact")
         self._set_combo(dialog._layout_combo, "bottom")
         self._set_combo(dialog._format_combo, "7z")
         dialog._font_spin.setValue(120)
@@ -310,7 +370,8 @@ class SettingsDialogTests(unittest.TestCase):
             registry.key_exists(self.root, si.open_with_shell_key(".zip", self.prefix))
         )
         self.assertEqual(self.settings.value(KEY_FONT_SCALE, 0, int), 120)
-        self.assertEqual(self.settings.value(KEY_DENSITY), "compact")
+        self.assertFalse(self.settings.contains("appearance/density"))
+        self.assertFalse(self.settings.contains("appearance/accent"))
         self.assertEqual(self.settings.value(KEY_LAYOUT), "bottom")
         self.assertEqual(self.settings.value(KEY_OUTPUT_FORMAT), "7z")
         self.assertEqual(self.settings.value(KEY_OUTPUT_DIR), str(self.tmp / "out"))
@@ -321,7 +382,7 @@ class SettingsDialogTests(unittest.TestCase):
         )
         self.assertFalse(self.settings.value(KEY_TEMP_CLEAN_ON_CLOSE, True, bool))
         self.assertEqual(self.theme.font_scale, 120)
-        self.assertEqual(self.theme.density, "compact")
+        self.assertEqual(self.theme.metrics().control_height, 32)
 
     def test_apply_unregisters_unchecked_extension(self) -> None:
         self.integration.register([".zip", ".7z"])

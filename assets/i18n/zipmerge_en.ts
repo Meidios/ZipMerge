@@ -114,7 +114,7 @@ And {0} more</translation>
     </message>
     <message>
       <source>一键撤销全部系统集成</source>
-      <translation>Remove all system integrations</translation>
+      <translation>Remove all integrations</translation>
     </message>
     <message>
       <source>三栏并排</source>
@@ -158,7 +158,7 @@ And {0} more</translation>
     </message>
     <message>
       <source>两栏 + 底部预览</source>
-      <translation>Two columns with preview below</translation>
+      <translation>2 cols, preview below</translation>
     </message>
     <message>
       <source>两次输入的输出密码不一致。</source>
@@ -765,10 +765,6 @@ And {0} more</translation>
       <translation>Start at</translation>
     </message>
     <message>
-      <source>强调色</source>
-      <translation>Accent color</translation>
-    </message>
-    <message>
       <source>当前占用 {0}</source>
       <translation>Currently using {0}</translation>
     </message>
@@ -840,7 +836,7 @@ And {0} more</translation>
     </message>
     <message>
       <source>打开系统「默认应用」设置…</source>
-      <translation>Open Windows Default apps…</translation>
+      <translation>Open Default apps…</translation>
     </message>
     <message>
       <source>执行重命名</source>
@@ -1603,8 +1599,8 @@ ZipMerge will appear under Open with for ZIP, 7Z, RAR and other supported format
       <translation>Font size</translation>
     </message>
     <message>
-      <source>界面密度</source>
-      <translation>Interface density</translation>
+      <source>语言</source>
+      <translation>Language</translation>
     </message>
     <message>
       <source>界面语言</source>
@@ -1747,10 +1743,6 @@ ZipMerge will appear under Open with for ZIP, 7Z, RAR and other supported format
       <translation>System integration</translation>
     </message>
     <message>
-      <source>紧凑</source>
-      <translation>Compact</translation>
-    </message>
-    <message>
       <source>级别</source>
       <translation>Level</translation>
     </message>
@@ -1773,10 +1765,6 @@ ZipMerge will appear under Open with for ZIP, 7Z, RAR and other supported format
     <message>
       <source>自定义后缀</source>
       <translation>Custom extensions</translation>
-    </message>
-    <message>
-      <source>舒适</source>
-      <translation>Comfortable</translation>
     </message>
     <message>
       <source>英文大写字母</source>
@@ -1950,7 +1938,7 @@ Size: {0}</translation>
     </message>
     <message>
       <source>跟随系统</source>
-      <translation>Follow system</translation>
+      <translation>System</translation>
     </message>
     <message>
       <source>路径重复</source>
@@ -2025,10 +2013,6 @@ Size: {0}</translation>
       <translation>Choose temporary folder</translation>
     </message>
     <message>
-      <source>选择强调色</source>
-      <translation>Choose accent color</translation>
-    </message>
-    <message>
       <source>选择视频即可预览</source>
       <translation>Select a video to preview it.</translation>
     </message>
@@ -2039,10 +2023,6 @@ Size: {0}</translation>
     <message>
       <source>选择输出文件夹</source>
       <translation>Choose output folder</translation>
-    </message>
-    <message>
-      <source>选择颜色…（当前 {0}）</source>
-      <translation>Choose color… (current: {0})</translation>
     </message>
     <message>
       <source>递增版本号</source>
@@ -2873,10 +2853,6 @@ Remove {1} files (about {2})?</translation>
       <translation>Cleanup (immediate)</translation>
     </message>
     <message>
-      <source>选色… {0}</source>
-      <translation>Color… {0}</translation>
-    </message>
-    <message>
       <source>已存在</source>
       <translation>Exists</translation>
     </message>
@@ -3023,6 +2999,26 @@ Remove {1} files (about {2})?</translation>
     <message>
       <source>两个来源的同版安装包不一致，已停止更新。</source>
       <translation>The installers for this version differ between sources. Update stopped.</translation>
+    </message>
+    <message>
+      <source>MEIDIOS 官网</source>
+      <translation>MEIDIOS Official Website</translation>
+    </message>
+    <message>
+      <source>前往官网联系页</source>
+      <translation>Contact MEIDIOS</translation>
+    </message>
+    <message>
+      <source>查看联系邮箱，通过邮件反馈问题或建议。</source>
+      <translation>Find our email address to report a bug or suggest a feature.</translation>
+    </message>
+    <message>
+      <source>无法打开 MEIDIOS 官网，请检查默认浏览器。</source>
+      <translation>Could not open the MEIDIOS website. Check your default browser.</translation>
+    </message>
+    <message>
+      <source>了解 MEIDIOS 的创作工具和其他作品。</source>
+      <translation>Explore creative tools and other work by MEIDIOS.</translation>
     </message>
   </context>
 </TS>

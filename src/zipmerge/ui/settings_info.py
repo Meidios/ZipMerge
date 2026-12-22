@@ -7,7 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QIODevice, QSaveFile, QSize, QStandardPaths, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy,
+    QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy,
     QVBoxLayout, QWidget,
 )
 
@@ -17,16 +17,23 @@ from ..i18n import tr
 from ..util.delivery_log import delivery_log
 from ..util.paths import asset_path
 from ..util.settings import KEY_UPDATE_AUTO, KEY_UPDATE_SOURCE
-from .design.icons import glyph, github_icon
+from .design.icons import github_icon, glyph, icon
 from .design.tokens import COMFORTABLE as M
-from .design.widgets import ParagraphLabel, WrappingRow
+from .design.widgets import ParagraphLabel, WrappingCheckBox, WrappingRow
 from .help_dialogs import ReleaseHistory
 from .shortcuts import display_keys
+
+WEBSITE = "https://www.meidios.cc/"
+CONTACT = WEBSITE + "#contact"
+
+
+def open_link(url, message, error):
+    message.setText("" if QDesktopServices.openUrl(QUrl(url)) else error)
 
 
 def page_layout(page):
     layout = QVBoxLayout(page)
-    layout.setContentsMargins(M.space_md, M.space_md, M.space_md, M.space_md)
+    layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(M.settings_card_gap)
     return layout
 
@@ -118,10 +125,10 @@ class UpdatesPage(QScrollArea):
         checker.state_changed.connect(self._refresh_action)
         self.set_status(checker.status)
         self._refresh_action()
-        self.auto = QCheckBox(tr("启动时检查（保存后生效）"))
+        self.auto = WrappingCheckBox(tr("启动时检查（保存后生效）"))
         self.auto.setChecked(settings.value(KEY_UPDATE_AUTO, True, bool))
         self.auto.setEnabled(checker.policy is not None)
-        top.addWidget(self.auto)
+        card(layout, None).addWidget(self.auto)
         history = card(layout, tr("更新记录"), variant="historyTitle")
         self.history = ReleaseHistory()
         self.history.notes.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
@@ -178,6 +185,20 @@ def write_diagnostics(path, archives=()):
         raise OSError(out.errorString())
 
 
+def feedback_channel(service, mark, title, text, button):
+    channel = QWidget()
+    row = QHBoxLayout(channel)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(M.space_md)
+    row.addWidget(mark)
+    description = QVBoxLayout()
+    description.setSpacing(M.space_xs)
+    description.addWidget(heading(title))
+    description.addWidget(ParagraphLabel(text))
+    row.addLayout(description, 1)
+    service.addLayout(WrappingRow.widgets(channel, button))
+
+
 class FeedbackPage(QWidget):
     def __init__(self, theme, archives):
         super().__init__()
@@ -185,20 +206,28 @@ class FeedbackPage(QWidget):
         self.directory = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)) / "logs"
         layout = page_layout(self)
         service = card(layout, None)
-        channel = QWidget()
-        row = QHBoxLayout(channel)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(M.space_md)
         self.mark = QLabel()
-        row.addWidget(self.mark)
-        description = QVBoxLayout()
-        description.setSpacing(M.space_xs)
-        description.addWidget(heading("GitHub Issues"))
-        description.addWidget(ParagraphLabel(tr("在 ZipMerge 的问题区报告故障或提出建议。")))
-        row.addLayout(description, 1)
         self.issues = QPushButton(tr("前往 GitHub Issues"))
-        self.issues.clicked.connect(self.open_issues)
-        service.addLayout(WrappingRow.widgets(channel, self.issues))
+        issues_url = HOMEPAGE + "/issues/new/choose"
+        self.issues.setToolTip(issues_url)
+        self.issues.clicked.connect(lambda: open_link(
+            issues_url, self.message, tr("无法打开 GitHub Issues，请检查默认浏览器。")))
+        feedback_channel(service, self.mark, "GitHub Issues",
+                         tr("在 ZipMerge 的问题区报告故障或提出建议。"), self.issues)
+        line = QFrame()
+        line.setProperty("role", "separator")
+        line.setFixedHeight(1)
+        service.addWidget(line)
+        self.website_mark = QLabel()
+        self.contact = QPushButton(tr("前往官网联系页"))
+        self.contact.setToolTip(CONTACT)
+        self.contact.clicked.connect(lambda: open_link(
+            CONTACT, self.message, tr("无法打开 MEIDIOS 官网，请检查默认浏览器。")))
+        feedback_channel(service, self.website_mark, tr("MEIDIOS 官网"),
+                         tr("查看联系邮箱，通过邮件反馈问题或建议。"), self.contact)
+        action_width = max(self.issues.sizeHint().width(), self.contact.sizeHint().width())
+        self.issues.setMinimumWidth(action_width)
+        self.contact.setMinimumWidth(action_width)
         logs = card(layout, tr("本机诊断日志"), "document")
         logs.addWidget(ParagraphLabel(tr("遇到临时包生成或拖出问题时，可保存本次运行的诊断记录，再自行选择是否附到反馈中。")))
         path = QLineEdit(str(self.directory))
@@ -223,11 +252,9 @@ class FeedbackPage(QWidget):
 
     def refresh_icon(self, *_args):
         size = M.settings_service_icon
-        self.mark.setPixmap(github_icon(size, self.theme.palette().text_primary).pixmap(QSize(size, size), self.devicePixelRatioF()))
-
-    def open_issues(self):
-        self.message.setText("" if QDesktopServices.openUrl(QUrl(HOMEPAGE + "/issues/new/choose"))
-                             else tr("无法打开 GitHub Issues，请检查默认浏览器。"))
+        color = self.theme.palette().text_primary
+        self.mark.setPixmap(github_icon(size, color).pixmap(QSize(size, size), self.devicePixelRatioF()))
+        self.website_mark.setPixmap(icon("globe", size, color).pixmap(QSize(size, size), self.devicePixelRatioF()))
 
     def open_directory(self):
         try:
@@ -249,6 +276,26 @@ class FeedbackPage(QWidget):
 
 
 class ProjectLink(QPushButton):
+    def __init__(self, title, description, url):
+        super().__init__()
+        self.setProperty("role", "projectLink")
+        self.setAccessibleName(title)
+        self.setToolTip(url)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(M.space_md, M.space_sm, M.space_md, M.space_sm)
+        details = QVBoxLayout()
+        details.setSpacing(M.space_xs)
+        details.addWidget(heading(title))
+        details.addWidget(ParagraphLabel(description))
+        row.addLayout(details, 1)
+        row.addWidget(heading(QUrl(url).host().removeprefix("www."), "link"))
+        row.addWidget(heading(glyph("ic_fluent_open_16_regular", M.icon_sm), "linkIcon"))
+        for label in self.findChildren(QLabel):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+
     def sizeHint(self):  # noqa: N802
         return self.layout().sizeHint() if self.layout() else super().sizeHint()
 
@@ -278,29 +325,14 @@ class AboutPage(QWidget):
         line.setProperty("role", "separator")
         line.setFixedHeight(1)
         layout.addWidget(line)
-        self.home = ProjectLink()
-        self.home.setProperty("role", "projectLink")
-        self.home.setAccessibleName(tr("GitHub 主页"))
-        self.home.setToolTip(HOMEPAGE)
-        row = QHBoxLayout(self.home)
-        row.setContentsMargins(M.space_md, M.space_sm, M.space_md, M.space_sm)
-        details = QVBoxLayout()
-        details.setSpacing(M.space_xs)
-        details.addWidget(heading(tr("GitHub 主页")))
-        details.addWidget(ParagraphLabel(tr("查看 ZipMerge 的项目介绍、源代码和最新版本。")))
-        row.addLayout(details, 1)
-        row.addWidget(heading("github.com", "link"))
-        row.addWidget(heading(glyph("ic_fluent_open_16_regular", M.icon_sm), "linkIcon"))
-        for label in self.home.findChildren(QLabel):
-            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        policy.setHeightForWidth(True)
-        self.home.setSizePolicy(policy)
-        self.home.clicked.connect(self.open_home)
+        self.home = ProjectLink(tr("GitHub 主页"), tr("查看 ZipMerge 的项目介绍、源代码和最新版本。"), HOMEPAGE)
+        self.home.clicked.connect(lambda: open_link(
+            HOMEPAGE, self.message, tr("无法打开项目主页，请检查默认浏览器。")))
         layout.addWidget(self.home)
+        self.website = ProjectLink(tr("MEIDIOS 官网"), tr("了解 MEIDIOS 的创作工具和其他作品。"), WEBSITE)
+        self.website.clicked.connect(lambda: open_link(
+            WEBSITE, self.message, tr("无法打开 MEIDIOS 官网，请检查默认浏览器。")))
+        layout.addWidget(self.website)
         self.message = ParagraphLabel()
         layout.addWidget(self.message)
         layout.addStretch()
-
-    def open_home(self):
-        self.message.setText("" if QDesktopServices.openUrl(QUrl(HOMEPAGE)) else tr("无法打开项目主页，请检查默认浏览器。"))

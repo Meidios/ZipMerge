@@ -5,8 +5,8 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 
-from PySide6.QtCore import QPoint, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QPainter
+from PySide6.QtCore import QPoint, QRect, Qt, QTimer
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QRegion
 from PySide6.QtWidgets import QWidget
 
 from .dwm import _Margins, _dwmapi, _set_attribute
@@ -38,17 +38,19 @@ class CaptionRow(QWidget):
     def __init__(self, parent):
         super().__init__(parent)
         self.setObjectName("captionRow")
-        self.system_caption_height = COMFORTABLE.caption_button_height
+        self.button_width = COMFORTABLE.caption_button_width * (1 if parent.property("settingsDialog") else 3)
+        self.button_height = COMFORTABLE.caption_button_height
 
     def paintEvent(self, event):  # noqa: N802
         super().paintEvent(event)
         if not self.window().property("integratedCaption"):
             return
-        area = self.rect()
-        area.setTop(self.system_caption_height)
-        painter = QPainter(self)
-        painter.fillRect(area, QColor(self.window().theme.palette().chrome))
-        painter.end()
+        # Only the native controls need glass. The title and the strip
+        # below shorter system buttons share the workspace chrome.
+        buttons = QRect(self.width() - self.button_width, 0, self.button_width, self.button_height)
+        with QPainter(self) as painter:
+            painter.setClipRegion(QRegion(self.rect()).subtracted(QRegion(buttons)))
+            painter.fillRect(self.rect(), QColor(self.window().theme.palette().chrome))
 
     def nativeEvent(self, event_type, message):  # noqa: N802
         if self.window().property("integratedCaption"):
@@ -131,11 +133,13 @@ class WindowsCaption:
         inset = max(0, self.title_row.width() - corner_in_row.x())
         layout = self.title_row.layout()
         margins = layout.contentsMargins()
-        if margins.right() != inset:
-            layout.setContentsMargins(margins.left(), margins.top(), inset, margins.bottom())
+        gap = COMFORTABLE.space_xs if self.window.property("settingsDialog") else 0
+        if margins.right() != inset + gap:
+            layout.setContentsMargins(margins.left(), margins.top(), inset + gap, margins.bottom())
         bottom = max(0, corner_in_row.y())
-        if self.title_row.system_caption_height != bottom:
-            self.title_row.system_caption_height = bottom
+        if (self.title_row.button_width, self.title_row.button_height) != (inset, bottom):
+            self.title_row.button_width = inset
+            self.title_row.button_height = bottom
             self.title_row.update()
 
     def _system_button_at(self, hwnd, x: int, y: int) -> int | None:
