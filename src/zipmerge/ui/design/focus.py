@@ -3,12 +3,12 @@
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QLineEdit,
-    QListWidget, QPlainTextEdit, QSlider, QTabBar, QTextEdit,
+    QListWidget, QTreeView, QPlainTextEdit, QSlider, QTabBar, QTextEdit,
 )
 
 
 _CONTROLS = (QAbstractButton, QAbstractSpinBox, QComboBox, QLineEdit,
-             QListWidget, QPlainTextEdit, QSlider, QTabBar, QTextEdit)
+             QListWidget, QTreeView, QPlainTextEdit, QSlider, QTabBar, QTextEdit)
 
 
 def _show_cue(widget, visible):

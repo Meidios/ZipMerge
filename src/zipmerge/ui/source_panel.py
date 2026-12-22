@@ -41,6 +41,7 @@ from .source_model import SourceTreeModel
 from .archive_loader import load_archive_listings, unlock_archive
 from .extraction_runner import run_extraction_dialog
 from .drag_export import DragExportController, is_internal_drag, publish_file_copy
+from .design.motion import drop_feedback
 from .selection_tree import DirectorySelectionTree
 
 #: 「添加压缩包」对话框的过滤器
@@ -109,6 +110,7 @@ class SourcePanel(QWidget):
     """一个会话的源包列表。"""
 
     selection_changed = Signal()
+    locate_target = Signal(object)
 
     def __init__(self, session: MergeSession, settings: Settings | None = None, parent=None) -> None:
         super().__init__(parent)
@@ -127,7 +129,6 @@ class SourcePanel(QWidget):
 
         title = QLabel(tr("源包"))
         title.setProperty("variant", "subtitle")
-        title.setWordWrap(True)
 
         self._add_button = self._tool_button(tr("添加压缩包"))
         self._extract_button = self._tool_button(tr("解压所选到…"))
@@ -161,7 +162,7 @@ class SourcePanel(QWidget):
         self.view.setColumnHidden(1, True)
         self.view.setColumnHidden(2, True)
         self.view.header().setStretchLastSection(True)
-        self.view.setColumnWidth(0, 200)
+        self.view.setColumnWidth(0, self.view.header().minimumSectionSize())
         self.view.setColumnWidth(1, 64)
         self.view.dropped_paths.connect(self._on_dropped)
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -262,7 +263,8 @@ class SourcePanel(QWidget):
                 continue
             resolved = str(Path(path).resolve())
             if resolved.casefold() in mounted:
-                # 重复添加沿用旧行为：视为成功，但不重复运行 7-Zip 或重建树。
+                # Reattach an undone wrapper, or reveal the existing one without relisting.
+                self.locate_target.emit(self.session.import_archive(resolved))
                 added += 1
                 if last_dir is None:
                     last_dir = str(Path(resolved).parent)
@@ -309,6 +311,7 @@ class SourcePanel(QWidget):
             event.ignore()
             return
         if event.mimeData().hasUrls():
+            drop_feedback(self, True)
             event.acceptProposedAction()
             return
         super().dragEnterEvent(event)
@@ -322,7 +325,12 @@ class SourcePanel(QWidget):
             return
         super().dragMoveEvent(event)
 
+    def dragLeaveEvent(self, event):  # noqa: N802
+        drop_feedback(self, False)
+        super().dragLeaveEvent(event)
+
     def dropEvent(self, event) -> None:  # noqa: N802 - Qt 命名
+        drop_feedback(self, False)
         if is_internal_drag(event.mimeData()):
             event.ignore()
             return
@@ -407,6 +415,7 @@ class SourcePanel(QWidget):
         self.add_archives(paths)
 
     def _selection_changed(self) -> None:
+        self._remove_button.setEnabled(self.view.selectionModel().hasSelection())
         self.selection_changed.emit()
 
     def _start_drag(self, supported_actions) -> None:
@@ -509,7 +518,7 @@ class SourcePanel(QWidget):
         empty = not self.session.sources
         self._empty_hint.setVisible(empty)
         # 视图始终可见：空态只是叠一层提示文字，隐藏视图会让它失去拖放目标的作用
-        self._remove_button.setEnabled(bool(self.session.sources))
+        self._remove_button.setEnabled(self.view.selectionModel().hasSelection())
         if self._extract_action is None:
             self._extract_button.setEnabled(bool(self.selected_extraction_selections()))
 

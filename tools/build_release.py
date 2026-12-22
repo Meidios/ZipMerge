@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -150,6 +151,48 @@ def build_bundle() -> None:
     print(f"\n已产出 {BUNDLE.relative_to(ROOT)}（{tree_size(BUNDLE) / 1024 / 1024:.1f} MB）")
 
 
+def build_update_probe() -> Path | None:
+    """Archive a separate CLI built from the same source as this release."""
+    version = app_version()
+    from zipmerge.core.updates import build_policy
+    if __package__:
+        from .update_probe import run as probe_run
+    else:
+        from update_probe import run as probe_run
+
+    policy = build_policy()
+    if policy is None:
+        print("[跳过] 未绑定签名更新源，此构建不提供在线更新或正式验收程序。")
+        return None
+    info = ["--meidios-update-probe-info"]
+    expected = probe_run(info, policy, None)
+    archive = ROOT / "build" / "artifacts" / "zipmerge" / "python" / version
+    if archive.exists():
+        raise SystemExit(f"已存在验收归档，拒绝覆盖 {archive}")
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=archive.parent) as folder:
+        work = Path(folder)
+        name = "MeidiosUpdateProbe"
+        command = [
+            sys.executable, "-m", "PyInstaller", "--console", "--onedir", "--name", name,
+            "--log-level=WARN", "--paths", str(SRC), "--specpath", str(work),
+            "--workpath", str(work / "work"), "--distpath", str(work / "out"),
+            "--exclude-module", "PySide6.QtWidgets", "--exclude-module", "PySide6.QtGui",
+            str(ROOT / "tools" / "update_probe.py"),
+        ]
+        env = sanitized_env()
+        subprocess.run(command, env=env, cwd=ROOT, check=True)
+        bundle = work / "out" / name
+        result = subprocess.run([str(bundle / (name + ".exe")), *info], env=env, cwd=bundle,
+                                capture_output=True, timeout=15, check=True)
+        if result.stdout != expected or result.stderr:
+            raise SystemExit("验收程序与当前版本不匹配")
+        bundle.rename(archive)
+    exe = archive / (name + ".exe")
+    print(f"PROBE BUILD PASS zipmerge python {version} {exe}")
+    return exe
+
+
 def tree_size(path: Path) -> int:
     return sum(item.stat().st_size for item in path.rglob("*") if item.is_file())
 
@@ -203,6 +246,7 @@ def main(argv=None) -> int:
             raise SystemExit("Release legal preparation failed; refusing to package")
         write_version_info(version)
         build_bundle()
+        build_update_probe()
     elif not (BUNDLE / "ZipMerge.exe").is_file():
         raise SystemExit("没有可复用的 dist/ZipMerge，先去掉 --reuse-bundle 重新打包")
 

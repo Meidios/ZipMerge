@@ -87,6 +87,8 @@ class TargetTreeModel(QAbstractItemModel):
             self.dataChanged.emit(top, bottom, [Qt.ItemDataRole.DecorationRole])
 
     def refresh(self) -> None:
+        self._refresh_timer.stop()
+        self._refresh_pending = False
         self._rebuild_source_colors()
         self.beginResetModel()
         self.endResetModel()

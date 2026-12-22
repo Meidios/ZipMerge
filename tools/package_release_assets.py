@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SEVENZIP = ROOT / "vendor/7zip/7z.exe"
 
 
-def main() -> None:
+def main(*, mirror=False) -> None:
     import sys
     sys.path.insert(0, str(ROOT / "src"))
     from zipmerge import __version__
@@ -20,6 +20,17 @@ def main() -> None:
     out = ROOT / "build/release-assets"
     out.mkdir(parents=True, exist_ok=True)
     installer = ROOT / "installer/Output" / f"ZipMerge-Setup-{version}.exe"
+    extras = []
+    if mirror:
+        from zipmerge.core.updates import build_policy, verify_manifest
+        signed = ROOT / "build/signed-mirror"
+        manifest = signed / "latest.json"
+        release = verify_manifest(manifest.read_bytes(), build_policy())
+        installer = signed / installer.name
+        if (release.version != version or installer.stat().st_size != release.installer.size
+                or hashlib.sha256(installer.read_bytes()).hexdigest() != release.installer.sha256):
+            raise ValueError("Signed mirror package mismatch")
+        extras.append(Path(shutil.copy2(manifest, out / manifest.name)))
     shutil.copy2(installer, out / installer.name)
     source_cache = ROOT / "build/release-source-cache"
     manifest = ROOT / "build/release-legal/SOURCE_MANIFEST.json"
@@ -40,7 +51,7 @@ def main() -> None:
     subprocess.run([str(SEVENZIP), "a", "-tzip", "-mx=5", "--", str(notices_out), ".\\*"],
                    cwd=ROOT / "build/release-legal", check=True, stdout=subprocess.DEVNULL)
     sums = []
-    for path in (out / installer.name, notices_out, source_out):
+    for path in (out / installer.name, notices_out, source_out, *extras):
         with path.open("rb") as handle:
             digest = hashlib.file_digest(handle, "sha256").hexdigest()
         sums.append(f"{digest}  {path.name}")
@@ -49,4 +60,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--signed-mirror", action="store_true")
+    main(mirror=parser.parse_args().signed_mirror)

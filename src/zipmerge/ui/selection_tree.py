@@ -1,8 +1,10 @@
 """Two-stage keyboard selection for the workspace trees."""
 
-from PySide6.QtCore import QItemSelection, QItemSelectionModel, QModelIndex, Qt, Signal
+from PySide6.QtCore import QEvent, QItemSelection, QItemSelectionModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QTreeView
+
+from .design.motion import drop_feedback
 
 
 class DirectorySelectionTree(QTreeView):
@@ -10,8 +12,18 @@ class DirectorySelectionTree(QTreeView):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self._all_next = False
         self._tree_keys = {}
+
+    def viewportEvent(self, event):  # noqa: N802
+        kind = event.type()
+        if kind in (QEvent.Type.DragLeave, QEvent.Type.Drop, QEvent.Type.Hide):
+            drop_feedback(self.viewport(), False)
+        handled = super().viewportEvent(event)
+        if kind == QEvent.Type.DragEnter and event.isAccepted():
+            drop_feedback(self.viewport(), True)
+        return handled
 
     def set_tree_bindings(self, bindings):
         from .shortcuts import sequences

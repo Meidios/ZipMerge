@@ -2804,5 +2804,225 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
       <source>复制完整路径</source>
       <translation>複製完整路徑</translation>
     </message>
+    <message>
+      <source>复制、移动或删除时合并父子项，共 {0} 项</source>
+      <translation>複製、移動或刪除時合併父子項，共 {0} 項</translation>
+    </message>
+    <message>
+      <source>目录尚未保存，暂不可清理</source>
+      <translation>目錄尚未儲存，暫不可清理</translation>
+    </message>
+    <message>
+      <source>放弃修改</source>
+      <translation>放棄修改</translation>
+    </message>
+    <message>
+      <source>正在统计文件…</source>
+      <translation>正在統計檔案…</translation>
+    </message>
+    <message>
+      <source>尚未导出</source>
+      <translation>尚未匯出</translation>
+    </message>
+    <message>
+      <source>仅清理已关闭的 ZipMerge 会话。目录为
+{0}
+共 {1} 个文件，约 {2}。确定清理吗？</source>
+      <translation>僅清理已關閉的 ZipMerge 工作階段。目錄為
+{0}
+共 {1} 個檔案，約 {2}。確定清理嗎？</translation>
+    </message>
+    <message>
+      <source>无法读取临时目录</source>
+      <translation>無法讀取暫存目錄</translation>
+    </message>
+    <message>
+      <source>有 {0} 个会话目录未清理，请检查文件占用和权限。</source>
+      <translation>有 {0} 個工作階段目錄未清理，請檢查檔案佔用和權限。</translation>
+    </message>
+    <message>
+      <source>以下会话有未导出的修改。关闭前导出吗？</source>
+      <translation>以下工作階段有未匯出的修改。關閉前匯出嗎？</translation>
+    </message>
+    <message>
+      <source> · 已排除 {0} 项</source>
+      <translation> · 已排除 {0} 項</translation>
+    </message>
+    <message>
+      <source>可清理 {0} 个文件 · {1}</source>
+      <translation>可清理 {0} 個檔案 · {1}</translation>
+    </message>
+    <message>
+      <source>添加压缩包后，内容会自动导入目标结构</source>
+      <translation>新增壓縮檔後，內容會自動匯入目標結構</translation>
+    </message>
+    <message>
+      <source>{0} 个源包</source>
+      <translation>{0} 個來源壓縮檔</translation>
+    </message>
+    <message>
+      <source>散文件解压到同名文件夹</source>
+      <translation>散檔解壓到同名資料夾</translation>
+    </message>
+    <message>
+      <source>系统操作（立即生效）</source>
+      <translation>系統操作（立即生效）</translation>
+    </message>
+    <message>
+      <source>清理（立即生效）</source>
+      <translation>清理（立即生效）</translation>
+    </message>
+    <message>
+      <source>选色… {0}</source>
+      <translation>選色… {0}</translation>
+    </message>
+    <message>
+      <source>已存在</source>
+      <translation>已存在</translation>
+    </message>
+    <message>
+      <source>下载中 {0}%</source>
+      <translation>下載中 {0}%</translation>
+    </message>
+    <message>
+      <source>正在校验</source>
+      <translation>正在驗證</translation>
+    </message>
+    <message>
+      <source>重启更新</source>
+      <translation>重新啟動以更新</translation>
+    </message>
+    <message>
+      <source>重新下载</source>
+      <translation>重新下載</translation>
+    </message>
+    <message>
+      <source>查看新版本</source>
+      <translation>查看新版本</translation>
+    </message>
+    <message>
+      <source>正在校验 ZipMerge {0}…</source>
+      <translation>正在驗證 ZipMerge {0}…</translation>
+    </message>
+    <message>
+      <source>ZipMerge {0} 已就绪。</source>
+      <translation>ZipMerge {0} 已就緒。</translation>
+    </message>
+    <message>
+      <source>立即安装</source>
+      <translation>立即安裝</translation>
+    </message>
+    <message>
+      <source>稍后安装</source>
+      <translation>稍後安裝</translation>
+    </message>
+    <message>
+      <source>下载期间可继续工作。安装包校验通过后，可选择立即安装或稍后安装。</source>
+      <translation>下載期間可繼續工作。安裝程式驗證通過後，可選擇立即安裝或稍後安裝。</translation>
+    </message>
+    <message>
+      <source>立即下载</source>
+      <translation>立即下載</translation>
+    </message>
+    <message>
+      <source>暂不下载</source>
+      <translation>暫不下載</translation>
+    </message>
+    <message>
+      <source>安装将关闭程序，未保存的设置会丢失。继续吗？</source>
+      <translation>安裝將關閉程式，未儲存的設定會遺失。繼續嗎？</translation>
+    </message>
+    <message>
+      <source>工作区已变化，请重新确认更新。</source>
+      <translation>工作區已變更，請重新確認更新。</translation>
+    </message>
+    <message>
+      <source>启动时检查（保存后生效）</source>
+      <translation>啟動時檢查（儲存後生效）</translation>
+    </message>
+    <message>
+      <source>更新清单签名无效或与当前产品不匹配。</source>
+      <translation>更新清單簽章無效或與目前產品不符。</translation>
+    </message>
+    <message>
+      <source>更新服务返回 HTTP {0}。</source>
+      <translation>更新服務傳回 HTTP {0}。</translation>
+    </message>
+    <message>
+      <source>检查已取消。</source>
+      <translation>已取消檢查。</translation>
+    </message>
+    <message>
+      <source>下载内容不完整。</source>
+      <translation>下載內容不完整。</translation>
+    </message>
+    <message>
+      <source>检查过于频繁，请稍后再试。</source>
+      <translation>檢查過於頻繁，請稍後再試。</translation>
+    </message>
+    <message>
+      <source>尚未发布更新清单。</source>
+      <translation>尚未發佈更新清單。</translation>
+    </message>
+    <message>
+      <source>更新请求超时。</source>
+      <translation>更新要求逾時。</translation>
+    </message>
+    <message>
+      <source>无法连接更新服务，请检查网络。</source>
+      <translation>無法連線至更新服務，請檢查網路。</translation>
+    </message>
+    <message>
+      <source>更新目标已失效，请重新检查更新。</source>
+      <translation>更新目標已失效，請重新檢查更新。</translation>
+    </message>
+    <message>
+      <source>更新清单版本低于当前版本，已忽略。</source>
+      <translation>更新清單版本低於目前版本，已忽略。</translation>
+    </message>
+    <message>
+      <source>无法写入安装包。</source>
+      <translation>無法寫入安裝程式。</translation>
+    </message>
+    <message>
+      <source>无法清理未完成的下载。</source>
+      <translation>無法清理未完成的下載。</translation>
+    </message>
+    <message>
+      <source>未找到安装包。</source>
+      <translation>找不到安裝程式。</translation>
+    </message>
+    <message>
+      <source>更新服务返回了不允许的重定向。</source>
+      <translation>更新服務傳回了不允許的重新導向。</translation>
+    </message>
+    <message>
+      <source>正在检查签名更新清单…</source>
+      <translation>正在檢查已簽署的更新清單…</translation>
+    </message>
+    <message>
+      <source>Meidios 签名更新 · Windows x64 · 正式版</source>
+      <translation>Meidios 簽署更新 · Windows x64 · 正式版</translation>
+    </message>
+    <message>
+      <source>此版本未配置有效的签名更新源，在线更新已停用。</source>
+      <translation>此版本未設定有效的簽署更新來源，已停用線上更新。</translation>
+    </message>
+    <message>
+      <source>更新服务拒绝访问。</source>
+      <translation>更新服務拒絕存取。</translation>
+    </message>
+    <message>
+      <source>自动选择</source>
+      <translation>自動選擇</translation>
+    </message>
+    <message>
+      <source>腾讯云</source>
+      <translation>騰訊雲</translation>
+    </message>
+    <message>
+      <source>两个来源的同版安装包不一致，已停止更新。</source>
+      <translation>兩個來源的同版安裝程式不一致，已停止更新。</translation>
+    </message>
   </context>
 </TS>

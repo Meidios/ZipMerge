@@ -328,10 +328,14 @@ class ExportBarTests(unittest.TestCase):
         self.bar.target_path().write_bytes(b"x")
         self.bar._update_preview()
         self.assertTrue(self.bar._path_field.property("conflict"))
+        self.assertFalse(self.bar._path_field._conflict.isHidden())
+        self.assertFalse(self.bar._path_field._warning.pixmap().isNull())
         self.assertEqual(self.bar._path_field.filename.text(), self.bar.target_path().name)
         self.assertIn("已存在同名文件", self.bar._path_field.toolTip())
         self.bar._project_edit.setText("唯一文件名")
         self.assertFalse(self.bar._path_field.property("conflict"))
+        self.assertTrue(self.bar._path_field._warning.isHidden())
+        self.assertTrue(self.bar._path_field._conflict.isHidden())
 
     def test_build_options_uses_session_stage_dir(self) -> None:
         self.assertIsNotNone(self.bar.build_options().stage_dir)

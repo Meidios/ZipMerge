@@ -37,6 +37,7 @@ class _NavigationDelegate(QStyledItemDelegate):
         self.initStyleOption(item, index)
         face = item.rect.adjusted(0, m.nav_tile_margin, 0, -m.nav_tile_margin)
         surface = colors.card
+        keyboard = False
         if item.state & QStyle.StateFlag.State_Selected:
             keyboard = view.hasFocus() and view.property("keyboardFocus")
             surface = colors.border_strong if keyboard else colors.border_subtle
@@ -47,7 +48,7 @@ class _NavigationDelegate(QStyledItemDelegate):
         try:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             if surface != colors.card:
-                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setPen(QColor(colors.text_primary) if keyboard else Qt.PenStyle.NoPen)
                 painter.setBrush(QColor(surface))
                 painter.drawRoundedRect(face, m.radius_control, m.radius_control)
             content = face.adjusted(m.nav_tile_padding_x, 0, -m.nav_tile_padding_x, 0)

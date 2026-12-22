@@ -19,12 +19,15 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from zipmerge.util.paths import bundled_shell_dll
+
 BUNDLE = ROOT / "dist" / "ZipMerge"
 INTERNAL = BUNDLE / "_internal"
 EXE = BUNDLE / "ZipMerge.exe"
 
 REQUIRED_FILES: tuple[str, ...] = (
-    "shell/ZipMergeShell-v3.dll",
+    "shell/ZipMergeShell.sha256",
     "assets/preview/render_pdf.ps1",
     "PySide6/plugins/imageformats/qgif.dll",
     "assets/i18n/zipmerge_en.qm", "assets/i18n/zipmerge_zh_TW.qm",
@@ -187,6 +190,10 @@ def main() -> int:
     for relative in REQUIRED_FILES:
         if not (INTERNAL / relative).is_file():
             problems.append(f"缺少资源 {relative}")
+
+    shell_dll = bundled_shell_dll(INTERNAL)
+    if shell_dll is None or set((INTERNAL / "shell").glob("*.dll")) != {shell_dll}:
+        problems.append("右键组件缺失、摘要不符或混入旧版本")
 
     for pattern in FFMPEG_PATTERNS:
         root_hits = sorted(INTERNAL.glob(pattern))

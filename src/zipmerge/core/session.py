@@ -295,7 +295,7 @@ class MergeSession:
         entry = source.entry(prefix)
         name = prefix.rsplit("\\", 1)[-1]
         if entry is not None and not entry.is_dir:
-            return [self._entry_file_node(source, name, prefix)]
+            return [self._entry_file_node(source, name, prefix, entry.size)]
         children = build_entry_subtree(
             source.listing.entries,
             source_id=source_id,
@@ -351,12 +351,13 @@ class MergeSession:
         return node
 
     @staticmethod
-    def _entry_file_node(source: SourceArchive, name: str, entry_path: str) -> TargetNode:
+    def _entry_file_node(source: SourceArchive, name: str, entry_path: str, size: int) -> TargetNode:
         return TargetNode(
             name=name,
             is_dir=False,
             kind=NodeKind.ARCHIVE_ENTRY,
             source=SourceRef(
+                archive_size=size,
                 kind=NodeKind.ARCHIVE_ENTRY,
                 source_id=source.source_id,
                 archive_path=str(source.archive_path),

@@ -190,6 +190,7 @@ class WindowsCaption:
                 if point.x >= self.window.width() * ratio - border:
                     return True, HTTOPRIGHT
                 return True, HTTOP
-        if any(widget.rect().contains(widget.mapFrom(self.window, pos)) for widget in self.controls):
+        if any(widget.isVisible() and widget.rect().contains(widget.mapFrom(self.window, pos))
+               for widget in self.controls):
             return True, HTCLIENT
         return True, HTCAPTION

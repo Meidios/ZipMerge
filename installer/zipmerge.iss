@@ -19,11 +19,22 @@
 #ifndef MyDistDir
   #define MyDistDir "..\dist\ZipMerge"
 #endif
+#define ShellDir "_internal\shell"
+#define ShellManifest FileOpen(MyDistDir + "\" + ShellDir + "\ZipMergeShell.sha256")
+#if !ShellManifest
+  #error "Missing ZipMergeShell.sha256. Rebuild the application bundle."
+#endif
+#define ShellHash FileRead(ShellManifest)
+#call FileClose(ShellManifest)
+#define ShellDll "ZipMergeShell-" + ShellHash + ".dll"
 
 [Setup]
 AppId={{9C1D6A2B-4E31-4F57-9A6E-7B0C5D83E142}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppVersion}
+VersionInfoProductName={#MyAppName}
+VersionInfoProductVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppComments={#MyAppDescription}
@@ -45,6 +56,8 @@ SolidCompression=yes
 WizardStyle=modern
 ; 覆盖安装：关掉运行中的实例（Restart Manager），但不自动重启，交给用户决定
 CloseApplications=yes
+; 右键菜单按内容并存。不要求 Explorer 或使用文件对话框的其他程序退出。
+CloseApplicationsFilterExcludes={#ShellDll}
 RestartApplications=no
 ; 只允许装到当前用户可写的目录，避免安装到 Program Files 后无权限
 UsePreviousAppDir=yes
@@ -60,7 +73,9 @@ Name: "chinesesimplified"; MessagesFile: "{#AddBackslash(SourcePath)}languages\C
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加快捷方式:"; Flags: unchecked
 
 [Files]
-Source: "{#MyDistDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#MyDistDir}\*"; DestDir: "{app}"; Excludes: "\{#ShellDir}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#MyDistDir}\{#ShellDir}\{#ShellDll}"; DestDir: "{app}\{#ShellDir}"; Hash: "{#ShellHash}"; Flags: ignoreversion; Check: NeedsShellDll
+Source: "{#MyDistDir}\{#ShellDir}\ZipMergeShell.sha256"; DestDir: "{app}\{#ShellDir}"; Flags: ignoreversion
 Source: "..\build\release-legal\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -98,6 +113,16 @@ const
 
 var
   PreviousVersion: String;
+
+function NeedsShellDll: Boolean;
+var
+  Target: String;
+begin
+  Target := ExpandConstant('{app}\{#ShellDir}\{#ShellDll}');
+  Result := True;
+  if FileExists(Target) then
+    Result := CompareText(GetSHA256OfFile(Target), '{#ShellHash}') <> 0;
+end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin

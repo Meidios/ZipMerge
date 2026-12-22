@@ -47,6 +47,7 @@ def token_map(
         "canvas": palette.canvas,
         "hover": palette.hover,
         "pressed": palette.pressed,
+        "divider": palette.divider,
         "border_subtle": palette.border_subtle,
         "border_strong": palette.border_strong,
         "text_primary": palette.text_primary,
@@ -134,14 +135,18 @@ QTabWidget#sessions { background-color: $base; }
 QScrollArea#renameRulesArea, QWidget#renameRulesViewport, QWidget#renameRulesContents {
     background-color: $base;
 }
+QWidget#panelTransition, QWidget#dropOutline {
+    background: transparent; border: 2px solid $accent; border-radius: $radius_panel;
+}
+QWidget#dropOutline { border-radius: $radius_control; }
 QWidget[role="panel"] {
     background-color: $layer;
-    border: 1px solid $border_subtle;
+    border: 1px solid $divider;
     border-radius: $radius_panel;
 }
 [role="preview"] {
     background-color: $canvas;
-    border: 1px solid $border_subtle;
+    border: 1px solid $divider;
     border-radius: $radius_panel;
 }
 [role="empty"] {
@@ -152,23 +157,23 @@ QWidget[role="panel"] {
 }
 [role="canvas"] {
     background-color: $canvas;
-    border: 1px solid $border_subtle;
+    border: 1px solid $divider;
     border-radius: $radius_control;
 }
 QWidget[role="card"], QFrame[role="card"] {
     background-color: $card;
-    border: 1px solid $border_subtle;
+    border: 1px solid $divider;
     border-radius: $radius_panel;
 }
 QWidget#temporaryArchiveCard {
     background-color: $card;
-    border: 1px solid $border_subtle;
+    border: 1px solid $divider;
     border-radius: $radius_control;
 }
 QWidget#temporaryArchiveCard[state="ready"] { border-color: $accent; }
 QWidget#temporaryArchiveCard[state="stale"] { border-color: $warning; }
 QWidget#temporaryArchiveCard[state="missing"] { border-color: $danger; }
-QFrame[role="separator"] { background-color: $border_subtle; border: none; }
+QFrame[role="separator"] { background-color: $divider; border: none; }
 
 /* 文本 */
 QLabel { background: transparent; }
@@ -178,7 +183,7 @@ QLabel[variant="settingsTitle"] { font-size: $font_dialog; font-weight: 600; }
 QLabel[variant="historyTitle"] { font-size: $font_history; font-weight: 600; }
 QLabel[role="emptyIcon"] {
     font-family: "$icon_family"; font-size: 24px; color: $text_secondary;
-    background-color: $card; border: 1px solid $border_subtle; border-radius: $radius_section;
+    background-color: $card; border: 1px solid $divider; border-radius: $radius_section;
 }
 QLabel[variant="disabled"] { color: $text_disabled; }
 QLabel[variant="subtitle"] { color: $text_primary; font-size: $font_subtitle; font-weight: 600; }
@@ -211,7 +216,7 @@ QPushButton:disabled { color: $text_disabled; border-color: $border_subtle; back
 QPushButton[variant="primary"] { background-color: $accent_fill; color: $on_accent; border-color: $accent; font-weight: 600; }
 QPushButton[variant="primary"]:hover { background-color: $accent_hover; color: $on_accent_hover; }
 QPushButton[variant="primary"]:pressed { background-color: $accent_pressed; color: $on_accent_pressed; }
-QPushButton[variant="primary"]:disabled { background-color: $border_subtle; color: $text_disabled; }
+QPushButton[variant="primary"]:disabled { background-color: $base; border-color: $border_subtle; color: $text_disabled; }
 QPushButton[variant="danger"] { background-color: $danger_bg; color: $text_primary; border-color: $danger; }
 QPushButton[variant="danger"]:pressed { background-color: $danger; color: $on_danger; }
 QPushButton[variant="ghost"] { background-color: transparent; border-color: transparent; }
@@ -229,7 +234,7 @@ QToolButton:pressed { background-color: $pressed; border-color: $text_secondary;
 QToolButton:disabled { color: $text_disabled; }
 QToolButton:checked { background-color: $selection; border-color: $border_strong; }
 QPushButton[keyboardFocus="true"]:focus:!pressed,
-QToolButton[keyboardFocus="true"]:focus:!pressed:!checked { background-color: $border_subtle; }
+QToolButton[keyboardFocus="true"]:focus:!pressed { background-color: $border_subtle; border-color: $text_primary; }
 QPushButton[variant="primary"][keyboardFocus="true"]:focus:!pressed { background-color: $accent_hover; color: $on_accent_hover; }
 QPushButton[variant="danger"][keyboardFocus="true"]:focus:!pressed { background-color: $danger_bg; text-decoration: underline; }
 QToolButton#titleSettings {
@@ -265,7 +270,7 @@ QToolButton#includeDate {
 QToolButton#includeDate:checked { background: $selection_solid; color: $text_primary; }
 QToolButton#includeDate:hover { border-color: $text_secondary; }
 QToolButton#includeDate[keyboardFocus="true"]:focus:!pressed { background-color: $border_subtle; }
-QToolButton#includeDate[keyboardFocus="true"]:checked:focus:!pressed { background-color: $selection_solid; }
+QToolButton#includeDate[keyboardFocus="true"]:checked:focus:!pressed { background-color: $selection_solid; border-color: $text_primary; }
 QToolButton#includeDate:pressed { background: $pressed; }
 QLineEdit:hover, QPlainTextEdit:hover, QTextEdit:hover { border-color: $text_secondary; }
 QLineEdit[keyboardFocus="true"]:focus, QPlainTextEdit[keyboardFocus="true"]:focus,
@@ -340,7 +345,7 @@ QAbstractItemView {
 }
 QTreeView::item, QListView::item, QTableView::item { padding: 3px 4px; border-radius: 4px; }
 /* 行分隔线：长列表里靠它分辨行，不依赖 hover */
-QTreeView::item { border-bottom: 1px solid $border_subtle; }
+QTreeView::item { border-bottom: 1px solid $divider; }
 QTreeView::item:hover, QListView::item:hover { background-color: $hover; }
 QTreeView::item:selected, QListView::item:selected {
     background-color: $selection;
@@ -361,16 +366,16 @@ QTreeView#targetTree::item, QWidget#sourcePanel QTreeView::item { min-height: $r
 QWidget#sourcePanel QTreeView::item:selected:!active { background-color: $hover; border-left-color: $border_strong; }
 QTreeView#targetTree::item:selected { background-color: $selection_solid; }
 QListWidget#settingsNavigation {
-    background: $card; border: 1px solid $border_subtle; border-radius: $radius_section;
+    background: $card; border: 1px solid $divider; border-radius: $radius_section;
     padding: $space_xs $nav_padding_x;
 }
 QStackedWidget#settingsContents {
-    background: $canvas; border: 1px solid $border_subtle; border-radius: $radius_section;
+    background: $canvas; border: 1px solid $divider; border-radius: $radius_section;
     padding: $space_xs;
 }
 QScrollArea#settingsPage, QWidget[role="settingsPage"] { background: $canvas; }
 QFrame[role="infoCard"], QFrame[role="editorCard"], QPushButton[role="projectLink"] {
-    background: $layer; border: 1px solid $border_subtle; border-radius: $radius_panel;
+    background: $layer; border: 1px solid $divider; border-radius: $radius_panel;
 }
 QFrame#shortcutOverlay { background: $overlay; border: none; }
 QPushButton[role="shortcutRow"] { padding: 0; background: transparent; border: 1px solid transparent; }
@@ -384,7 +389,7 @@ QLabel[variant="link"], QPushButton[variant="textLink"] { color: $link; }
 QPushButton[variant="textLink"] { background: transparent; border: 1px solid transparent; padding: 0 $space_xs; }
 QPushButton[role="projectLink"]:hover, QPushButton[variant="textLink"]:hover { background: $hover; }
 QWidget[role="settingsCard"] {
-    background: $layer; border: 1px solid $border_subtle; border-radius: $radius_panel;
+    background: $layer; border: 1px solid $divider; border-radius: $radius_panel;
     padding: $space_sm;
 }
 QWidget#outputPath {
@@ -396,9 +401,9 @@ QLineEdit#outputDirectory, QLineEdit#outputFilename {
     background: transparent; border: none; border-radius: 0; padding: 0;
 }
 QLineEdit#outputFilename { color: $accent_text; font-weight: 500; }
-QLineEdit#outputDirectory[keyboardFocus="true"]:focus { background: $hover; }
+QLineEdit#outputDirectory[keyboardFocus="true"]:focus { background: $hover; border-bottom: 1px solid $text_primary; }
 QToolButton#browseOutput {
-    border: none; border-left: 1px solid $border_subtle; border-radius: $radius_control;
+    border: none; border-left: 1px solid $divider; border-radius: $radius_control;
     border-top-left-radius: 0; border-bottom-left-radius: 0; padding: 0; min-height: $control_height;
 }
 QToolButton#editNamingTemplate, QToolButton#outputPassword {
@@ -414,7 +419,7 @@ QHeaderView::section {
     color: $text_secondary;
     padding: 4px $space_sm;
     border: none;
-    border-bottom: 1px solid $border_subtle;
+    border-bottom: 1px solid $divider;
 
 }
 
@@ -463,7 +468,7 @@ QSplitter::handle:hover { background-color: $selection; }
 
 QGroupBox {
     background-color: $layer;
-    border: 1px solid $border_subtle;
+    border: 1px solid $divider;
     border-radius: $radius_panel;
     margin-top: 0;
     padding: $space_lg;
@@ -485,7 +490,7 @@ QStatusBar::item { border: none; }
 QToolBar {
     background-color: $chrome;
     border: none;
-    border-bottom: 1px solid $border_subtle;
+    border-bottom: 1px solid $divider;
     spacing: $space_xs;
     padding: $space_xs;
 }
@@ -498,8 +503,22 @@ QToolBar#mainToolBar QToolButton {
 QToolBar#mainToolBar QToolButton:hover { background: $hover; border-color: $text_secondary; }
 QToolBar#mainToolBar QToolButton:pressed { background: $pressed; }
 QToolBar#mainToolBar QToolButton[keyboardFocus="true"]:focus:!pressed:!checked { background-color: $border_subtle; }
+QToolBar#mainToolBar QToolButton[emptySession="true"] {
+    background: $accent_fill; color: $on_accent; border-color: $accent_fill;
+}
+QToolBar#mainToolBar QToolButton[emptySession="true"]:hover { background: $accent_hover; color: $on_accent_hover; }
+QToolBar#mainToolBar QToolButton[emptySession="true"]:pressed { background: $accent_pressed; }
 QToolBar#mainToolBar QToolButton:disabled { background: $base; border-color: $border_subtle; }
-QToolBar::separator { width: 1px; background-color: $border_subtle; margin: $space_xs; }
+QToolBar::separator { width: 1px; background-color: $divider; margin: $space_xs; }
+QToolBar#mainToolBar QToolButton[keyboardFocus="true"]:focus:!pressed:!checked,
+QToolButton#editNamingTemplate[keyboardFocus="true"]:focus,
+QToolButton#outputPassword[keyboardFocus="true"]:focus,
+QLineEdit[keyboardFocus="true"]:focus, QComboBox[keyboardFocus="true"]:focus,
+QAbstractSpinBox[keyboardFocus="true"]:focus, QTextEdit[keyboardFocus="true"]:focus,
+QPlainTextEdit[keyboardFocus="true"]:focus { border-color: $text_primary; }
+QTreeView[keyboardFocus="true"]::item:focus, QListWidget[keyboardFocus="true"]::item:focus {
+    border-bottom: 1px solid $text_primary;
+}
 QToolBar#targetActions { background: transparent; border: none; padding: 0; }
 QToolBar#targetActions QToolButton { padding: 2px $space_xs; }
 
@@ -535,7 +554,7 @@ QMenu {
 .QMenu::item:disabled { color: $text_disabled; }
 .QMenu::indicator:checked { image: $glyph_menu_check; width: 14px; height: 14px; }
 .QMenu::right-arrow { image: $glyph_chevron_right; width: 12px; height: 12px; }
-QMenu::separator { height: 1px; background-color: $border_subtle; margin: $space_xs $space_sm; }
+QMenu::separator { height: 1px; background-color: $divider; margin: $space_xs $space_sm; }
 QMenu { font-size: $font_body; font-weight: 400; }
 QMenu#templatePopup { menu-scrollable: 1; }
 QMenu#captionPopup { -qt-style-features: background-color; }

@@ -402,6 +402,8 @@ class BatchRenameDialog(QDialog):
             model.dataChanged.emit(model.index(0, 0), model.index(len(model.rows) - 1, 2))
         changed = sum(n.name != name for n, name in names.items())
         summary = tr("已选 {0} 项 · 将改名 {1} 项", len(names), changed)
+        if len(model.rows) > len(names):
+            summary += tr(" · 已排除 {0} 项", len(model.rows) - len(names))
         if model.errors:
             summary += tr(" · {0} 项需修正", len(model.errors))
         self.summary.setText(summary)

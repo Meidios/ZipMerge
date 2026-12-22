@@ -145,6 +145,7 @@ class DispatchRequestTests(unittest.TestCase):
         self.window = MainWindow(settings=settings, theme=ThemeService())
         self.addCleanup(self.window.deleteLater)
         self.addCleanup(self.window.close)
+        self.addCleanup(setattr, self.window, "_close_choice", lambda pending: "discard")
 
     def _archive(self, name: str = "包A") -> Path:
         src = self.tmp / f"{name}-src"

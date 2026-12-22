@@ -282,7 +282,7 @@ And {0} more</translation>
     </message>
     <message>
       <source>关闭标签页时清理该会话的临时文件</source>
-      <translation>Clean up temporary files when a session tab closes</translation>
+      <translation>Clear session files when closing a tab</translation>
     </message>
     <message>
       <source>内容</source>
@@ -828,7 +828,7 @@ And {0} more</translation>
     </message>
     <message>
       <source>打开「打开方式」对话框…</source>
-      <translation>Open the Windows “Open with” dialog…</translation>
+      <translation>Open “Open with”…</translation>
     </message>
     <message>
       <source>打开所在文件夹</source>
@@ -1528,7 +1528,7 @@ ZipMerge will appear under Open with for ZIP, 7Z, RAR and other supported format
     </message>
     <message>
       <source>源包</source>
-      <translation>Source archives</translation>
+      <translation>Sources</translation>
     </message>
     <message>
       <source>源包 / 条目</source>
@@ -1588,7 +1588,7 @@ ZipMerge will appear under Open with for ZIP, 7Z, RAR and other supported format
     </message>
     <message>
       <source>用 ZipMerge 打开（受支持格式）</source>
-      <translation>Open with ZipMerge (supported formats)</translation>
+      <translation>Open in ZipMerge (supported formats)</translation>
     </message>
     <message>
       <source>用系统默认程序打开</source>
@@ -2510,7 +2510,7 @@ Size: {0}</translation>
     </message>
     <message>
       <source>解压菜单（受支持格式）</source>
-      <translation>Extraction commands (supported formats)</translation>
+      <translation>Extract (supported formats)</translation>
     </message>
     <message>
       <source>右键解压菜单已开启</source>
@@ -2803,6 +2803,226 @@ Size: {0}</translation>
     <message>
       <source>复制完整路径</source>
       <translation>Copy full path</translation>
+    </message>
+    <message>
+      <source>复制、移动或删除时合并父子项，共 {0} 项</source>
+      <translation>Copy, move or delete groups children with selected parents ({0} items).</translation>
+    </message>
+    <message>
+      <source>目录尚未保存，暂不可清理</source>
+      <translation>Save the folder change before cleaning up.</translation>
+    </message>
+    <message>
+      <source>放弃修改</source>
+      <translation>Discard changes</translation>
+    </message>
+    <message>
+      <source>正在统计文件…</source>
+      <translation>Counting files…</translation>
+    </message>
+    <message>
+      <source>尚未导出</source>
+      <translation>Unexported changes</translation>
+    </message>
+    <message>
+      <source>仅清理已关闭的 ZipMerge 会话。目录为
+{0}
+共 {1} 个文件，约 {2}。确定清理吗？</source>
+      <translation>Only closed ZipMerge sessions will be removed from
+{0}
+Remove {1} files (about {2})?</translation>
+    </message>
+    <message>
+      <source>无法读取临时目录</source>
+      <translation>Cannot read the temporary folder</translation>
+    </message>
+    <message>
+      <source>有 {0} 个会话目录未清理，请检查文件占用和权限。</source>
+      <translation>Could not clean up {0} session folders. Check file locks and permissions.</translation>
+    </message>
+    <message>
+      <source>以下会话有未导出的修改。关闭前导出吗？</source>
+      <translation>Export changes in these sessions before closing?</translation>
+    </message>
+    <message>
+      <source> · 已排除 {0} 项</source>
+      <translation> · {0} excluded</translation>
+    </message>
+    <message>
+      <source>可清理 {0} 个文件 · {1}</source>
+      <translation>Ready to remove {0} files · {1}</translation>
+    </message>
+    <message>
+      <source>添加压缩包后，内容会自动导入目标结构</source>
+      <translation>Added archives appear here automatically.</translation>
+    </message>
+    <message>
+      <source>{0} 个源包</source>
+      <translation>{0} source archives</translation>
+    </message>
+    <message>
+      <source>散文件解压到同名文件夹</source>
+      <translation>Group loose files in a named folder</translation>
+    </message>
+    <message>
+      <source>系统操作（立即生效）</source>
+      <translation>System actions (immediate)</translation>
+    </message>
+    <message>
+      <source>清理（立即生效）</source>
+      <translation>Cleanup (immediate)</translation>
+    </message>
+    <message>
+      <source>选色… {0}</source>
+      <translation>Color… {0}</translation>
+    </message>
+    <message>
+      <source>已存在</source>
+      <translation>Exists</translation>
+    </message>
+    <message>
+      <source>下载中 {0}%</source>
+      <translation>Downloading {0}%</translation>
+    </message>
+    <message>
+      <source>正在校验</source>
+      <translation>Verifying</translation>
+    </message>
+    <message>
+      <source>重启更新</source>
+      <translation>Restart to update</translation>
+    </message>
+    <message>
+      <source>重新下载</source>
+      <translation>Retry download</translation>
+    </message>
+    <message>
+      <source>查看新版本</source>
+      <translation>View release</translation>
+    </message>
+    <message>
+      <source>正在校验 ZipMerge {0}…</source>
+      <translation>Verifying ZipMerge {0}…</translation>
+    </message>
+    <message>
+      <source>ZipMerge {0} 已就绪。</source>
+      <translation>ZipMerge {0} is ready to install.</translation>
+    </message>
+    <message>
+      <source>立即安装</source>
+      <translation>Install now</translation>
+    </message>
+    <message>
+      <source>稍后安装</source>
+      <translation>Install later</translation>
+    </message>
+    <message>
+      <source>下载期间可继续工作。安装包校验通过后，可选择立即安装或稍后安装。</source>
+      <translation>You can keep working during the download. Once verified, you can install now or later.</translation>
+    </message>
+    <message>
+      <source>立即下载</source>
+      <translation>Download now</translation>
+    </message>
+    <message>
+      <source>暂不下载</source>
+      <translation>Not now</translation>
+    </message>
+    <message>
+      <source>安装将关闭程序，未保存的设置会丢失。继续吗？</source>
+      <translation>Installing closes ZipMerge and discards unsaved settings. Continue?</translation>
+    </message>
+    <message>
+      <source>工作区已变化，请重新确认更新。</source>
+      <translation>The workspace changed. Please confirm the update again.</translation>
+    </message>
+    <message>
+      <source>启动时检查（保存后生效）</source>
+      <translation>Check at startup (applies on save)</translation>
+    </message>
+    <message>
+      <source>更新清单签名无效或与当前产品不匹配。</source>
+      <translation>The update manifest is invalid or does not match this product.</translation>
+    </message>
+    <message>
+      <source>更新服务返回 HTTP {0}。</source>
+      <translation>The update service returned HTTP {0}.</translation>
+    </message>
+    <message>
+      <source>检查已取消。</source>
+      <translation>Check cancelled.</translation>
+    </message>
+    <message>
+      <source>下载内容不完整。</source>
+      <translation>The download is incomplete.</translation>
+    </message>
+    <message>
+      <source>检查过于频繁，请稍后再试。</source>
+      <translation>Too many checks. Try again later.</translation>
+    </message>
+    <message>
+      <source>尚未发布更新清单。</source>
+      <translation>No update manifest has been published yet.</translation>
+    </message>
+    <message>
+      <source>更新请求超时。</source>
+      <translation>Update request timed out.</translation>
+    </message>
+    <message>
+      <source>无法连接更新服务，请检查网络。</source>
+      <translation>Could not reach the update service. Check your connection.</translation>
+    </message>
+    <message>
+      <source>更新目标已失效，请重新检查更新。</source>
+      <translation>This update is no longer valid. Check for updates again.</translation>
+    </message>
+    <message>
+      <source>更新清单版本低于当前版本，已忽略。</source>
+      <translation>The update manifest is older than this version and was ignored.</translation>
+    </message>
+    <message>
+      <source>无法写入安装包。</source>
+      <translation>Could not write the installer.</translation>
+    </message>
+    <message>
+      <source>无法清理未完成的下载。</source>
+      <translation>Could not remove the incomplete download.</translation>
+    </message>
+    <message>
+      <source>未找到安装包。</source>
+      <translation>Installer not found.</translation>
+    </message>
+    <message>
+      <source>更新服务返回了不允许的重定向。</source>
+      <translation>The update service returned a blocked redirect.</translation>
+    </message>
+    <message>
+      <source>正在检查签名更新清单…</source>
+      <translation>Checking the signed update manifest…</translation>
+    </message>
+    <message>
+      <source>Meidios 签名更新 · Windows x64 · 正式版</source>
+      <translation>Meidios signed updates · Windows x64 · Stable</translation>
+    </message>
+    <message>
+      <source>此版本未配置有效的签名更新源，在线更新已停用。</source>
+      <translation>Online updates are disabled. This build has no valid signed update source.</translation>
+    </message>
+    <message>
+      <source>更新服务拒绝访问。</source>
+      <translation>The update service denied access.</translation>
+    </message>
+    <message>
+      <source>自动选择</source>
+      <translation>Automatic</translation>
+    </message>
+    <message>
+      <source>腾讯云</source>
+      <translation>Tencent Cloud</translation>
+    </message>
+    <message>
+      <source>两个来源的同版安装包不一致，已停止更新。</source>
+      <translation>The installers for this version differ between sources. Update stopped.</translation>
     </message>
   </context>
 </TS>

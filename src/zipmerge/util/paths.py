@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -35,6 +37,22 @@ def sevenzip_exe() -> Path:
 
 def asset_path(*parts: str) -> Path:
     return app_root().joinpath("assets", *parts)
+
+
+def bundled_shell_dll(internal: Path) -> Path | None:
+    """只使用随本次构建指定且内容匹配的右键组件，忽略旧版并存文件。"""
+    folder = internal / "shell"
+    try:
+        digest = (folder / "ZipMergeShell.sha256").read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            return None
+        dll = folder / f"ZipMergeShell-{digest}.dll"
+        with dll.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                return None
+        return dll
+    except (OSError, UnicodeError):
+        return None
 
 
 def long_path(path: str | os.PathLike[str]) -> str:

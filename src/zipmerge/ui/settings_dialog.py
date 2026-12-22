@@ -56,6 +56,7 @@ from ..util.settings import (
     KEY_INTEGRATION_ADD_TO_SESSION,
     KEY_INTEGRATION_OPEN_WITH,
     KEY_LAYOUT,
+    KEY_SETTINGS_SIZE,
     KEY_LANGUAGE,
     KEY_OUTPUT_DIR,
     KEY_OUTPUT_DIR_AUTO,
@@ -69,10 +70,10 @@ from ..util.settings import (
     KEY_TEMP_CLEAN_ON_CLOSE,
     KEY_TEMP_ROOT,
     KEY_THEME_MODE,
-    KEY_UPDATE_AUTO,
+    KEY_UPDATE_AUTO, KEY_UPDATE_SOURCE,
     Settings,
 )
-from ..util.tempdir import clear_dir, default_root, dir_size
+from ..util.tempdir import clear_sessions, default_root, owned_sessions, session_root, session_usage
 from . import fmt
 from .language import LANGUAGES
 from .design.caption import CaptionRow, WindowsCaption
@@ -127,6 +128,7 @@ class SettingsDialog(QDialog):
         self._temp_root = Path(temp_root) if temp_root else self._read_temp_root()
 
         self.setWindowTitle(tr("设置"))
+        self.setProperty("settingsDialog", True)
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.CustomizeWindowHint
                             | Qt.WindowType.WindowTitleHint | Qt.WindowType.WindowCloseButtonHint)
         # Qt 6.10's Windows plugin forces a maximize box for an unbounded
@@ -259,7 +261,10 @@ class SettingsDialog(QDialog):
         self.setMinimumSize(QSize(580, 390).boundedTo(available))
         if self._caption is not None:
             self.winId()
-        self.resize(preferred.boundedTo(available))
+        saved = settings.value(KEY_SETTINGS_SIZE)
+        if isinstance(saved, QSize) and saved.isValid():
+            preferred = saved
+        self.resize(preferred.expandedTo(self.minimumSize()).boundedTo(available))
         self._navigation.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _page_changed(self, row):
@@ -269,6 +274,11 @@ class SettingsDialog(QDialog):
         if hasattr(self, "_sidebar_width"):
             self._navigation.setFixedWidth(min(self._sidebar_width, max(self._m.nav_width, self.width() // 4)))
         super().resizeEvent(event)
+
+    def done(self, result):
+        if self.isVisible():
+            self.settings.set_value(KEY_SETTINGS_SIZE, self.size())
+        super().done(result)
 
     def reject(self):
         if self.shortcut_page.editor is not None:
@@ -313,6 +323,7 @@ class SettingsDialog(QDialog):
         page, layout = self._page()
 
         self._status_label = ParagraphLabel(self._status_text())
+        self._status_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(self._status_label)
 
         formats = QGroupBox(tr("关联格式"))
@@ -356,14 +367,15 @@ class SettingsDialog(QDialog):
         menu_layout.addWidget(self._add_session_check)
         menu_layout.addWidget(self._open_with_check)
         menu_layout.addWidget(self._extract_here_check)
-        self._wrap_flat_check = QCheckBox(tr("解压到此处时，为仅含散文件的压缩包创建同名文件夹"))
+        self._wrap_flat_check = QCheckBox(tr("散文件解压到同名文件夹"))
+        self._wrap_flat_check.setToolTip(tr("解压到此处时，为仅含散文件的压缩包创建同名文件夹"))
         self._wrap_flat_check.setChecked(self.settings.value(
             KEY_EXTRACT_HERE_WRAP_FLAT, DEFAULT_EXTRACT_HERE_WRAP_FLAT, type=bool,
         ))
         menu_layout.addWidget(self._wrap_flat_check)
         layout.addWidget(menu)
 
-        default_app = QGroupBox(tr("默认打开方式"))
+        default_app = QGroupBox(tr("系统操作（立即生效）"))
         default_layout = QVBoxLayout(default_app)
         default_layout.setSpacing(self._m.space_sm)
         hint = ParagraphLabel(tr("系统不允许程序静默抢占默认程序，需要在这里手动确认一次。"))
@@ -379,7 +391,7 @@ class SettingsDialog(QDialog):
         undo_button = QPushButton(tr("一键撤销全部系统集成"))
         undo_button.setProperty("variant", "danger")
         undo_button.clicked.connect(self._unregister_all)
-        layout.addWidget(undo_button)
+        default_layout.addWidget(undo_button)
         layout.addStretch(1)
         return page
 
@@ -493,6 +505,7 @@ class SettingsDialog(QDialog):
         form = QFormLayout(location)
         form.setSpacing(self._m.space_sm)
         self._temp_edit = QLineEdit(str(self._temp_root))
+        self._temp_edit.textChanged.connect(self._refresh_usage)
         browse = QToolButton()
         browse.setObjectName("browseFolder")
         browse.setProperty("variant", "ghost")
@@ -508,18 +521,21 @@ class SettingsDialog(QDialog):
         form.addRow(tr("临时目录"), row)
         layout.addWidget(location)
 
-        usage = QGroupBox(tr("占用"))
-        usage_layout = QHBoxLayout(usage)
+        usage = QGroupBox(tr("清理（立即生效）"))
+        usage_layout = QVBoxLayout(usage)
         usage_layout.setSpacing(self._m.space_sm)
         self._usage_label = QLabel("")
         self._usage_label.setProperty("variant", "secondary")
         refresh = QPushButton(tr("刷新"))
         refresh.clicked.connect(self._refresh_usage)
-        clear = QPushButton(tr("清空临时文件"))
+        self._clear_button = clear = QPushButton(tr("清空临时文件"))
         clear.clicked.connect(self._clear_temp)
-        usage_layout.addWidget(self._usage_label, 1)
-        usage_layout.addWidget(refresh)
-        usage_layout.addWidget(clear)
+        self._usage_label.setWordWrap(True)
+        usage_layout.addWidget(self._usage_label)
+        actions = QHBoxLayout()
+        actions.addWidget(refresh)
+        actions.addWidget(clear)
+        usage_layout.addLayout(actions)
         layout.addWidget(usage)
 
         self._clean_check = QCheckBox(tr("关闭标签页时清理该会话的临时文件"))
@@ -534,46 +550,71 @@ class SettingsDialog(QDialog):
         """刷新当前临时目录占用（供设置页与外部调用）。"""
         self._refresh_usage()
 
+    def _active_sessions(self):
+        window = self.parentWidget()
+        return window.active_session_dirs() if hasattr(window, "active_session_dirs") else set()
+
+    def _temp_draft_changed(self):
+        pending = self._temp_edit.text().strip() != str(self._temp_root)
+        self._clear_button.setEnabled(not pending)
+        if pending:
+            self._usage_label.setText(tr("目录尚未保存，暂不可清理"))
+        return pending
+
     def _refresh_usage(self) -> None:
-        self._usage_label.setText(tr("当前占用 {0}", fmt.human_size(dir_size(self._temp_root))))
+        if self._temp_draft_changed():
+            return
+        try:
+            paths = owned_sessions(self._temp_root, self._active_sessions())
+            count, size = session_usage(paths)
+            self._usage_label.setText(tr("可清理 {0} 个文件 · {1}", count, fmt.human_size(size)))
+            self._clear_button.setEnabled(bool(paths))
+        except OSError as exc:
+            self._usage_label.setText(tr("无法读取临时目录"))
+            self._usage_label.setToolTip(str(exc))
+            self._clear_button.setEnabled(False)
 
     def _clear_temp(self) -> None:
-        answer = QMessageBox.question(
-            self,
-            tr("清空临时文件"),
-            tr("将删除临时目录下的全部内容，正在进行的会话可能需要重新导入源包。确定继续吗？"),
-        )
-        if answer != QMessageBox.StandardButton.Yes:
+        if self._temp_draft_changed():
             return
-        from ..util.delivery_log import delivery_log
-        delivery_log.event("temp_root.clear_requested", self._temp_root)
-        ok = clear_dir(self._temp_root)
-        delivery_log.event("temp_root.clear_finished", self._temp_root, success=ok)
+        try:
+            paths = owned_sessions(self._temp_root, self._active_sessions())
+            if not paths:
+                return
+            count, size = session_usage(paths)
+            answer = QMessageBox.question(
+                self, tr("清空临时文件"),
+                tr("仅清理已关闭的 ZipMerge 会话。目录为\n{0}\n共 {1} 个文件，约 {2}。确定清理吗？",
+                   session_root(self._temp_root), count, fmt.human_size(size)),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            removed = clear_sessions(self._temp_root, paths, self._active_sessions())
+            if removed != len(paths):
+                QMessageBox.warning(self, tr("清空临时文件"), tr("有 {0} 个会话目录未清理，请检查文件占用和权限。", len(paths) - removed))
+        except OSError as exc:
+            QMessageBox.warning(self, tr("无法读取临时目录"), str(exc))
         self._refresh_usage()
 
     def _prompt_temp_root(self) -> None:
         chosen = QFileDialog.getExistingDirectory(self, tr("选择临时目录"), str(self._temp_root))
         if chosen:
             self._temp_edit.setText(chosen)
-            self._temp_root = Path(chosen)
             self._refresh_usage()
 
     # ---- 常规 -------------------------------------------------------
     def _build_general_page(self) -> QWidget:
         page, layout = self._page()
 
-        language_card = QGroupBox(tr("界面语言"))
-        language_form = QVBoxLayout(language_card)
         self._language_combo = QComboBox()
         self._language_combo.addItem(tr("跟随系统"), "system")
         for code, native_name in LANGUAGES.items():
             self._language_combo.addItem(native_name, code)
         self._select(self._language_combo, self.settings.value(KEY_LANGUAGE, "system"), "system")
         self._language_combo.setAccessibleName(tr("界面语言"))
-        language_form.addWidget(self._language_combo)
         hint = ParagraphLabel(tr("更改语言后，下次启动 ZipMerge 时生效。"))
-        language_form.addWidget(hint)
-        layout.addWidget(language_card)
 
         export_group = QGroupBox(tr("导出默认值"))
         export_form = QFormLayout(export_group)
@@ -611,6 +652,8 @@ class SettingsDialog(QDialog):
         appearance = QGroupBox(tr("外观"))
         appearance_form = QFormLayout(appearance)
         appearance_form.setSpacing(self._m.space_sm)
+        appearance_form.addRow(tr("界面语言"), self._language_combo)
+        appearance_form.addRow(hint)
 
         self._mode_combo = QComboBox()
         for mode in THEME_MODES:
@@ -618,18 +661,13 @@ class SettingsDialog(QDialog):
         self._select(self._mode_combo, self.theme.mode_preference, THEME_MODES[0])
         appearance_form.addRow(tr("主题模式"), self._mode_combo)
 
-        accent_row = QWidget()
-        accent_layout = QHBoxLayout(accent_row)
-        accent_layout.setContentsMargins(0, 0, 0, 0)
-        accent_layout.setSpacing(self._m.space_sm)
         self._follow_accent = QCheckBox(tr("跟随系统"))
         self._follow_accent.setChecked(self.theme.accent_is_system)
         self._follow_accent.toggled.connect(self._on_follow_accent)
         self._accent_button = QPushButton("")
         self._accent_button.clicked.connect(self._pick_accent)
-        accent_layout.addWidget(self._follow_accent)
-        accent_layout.addWidget(self._accent_button, 1)
-        appearance_form.addRow(tr("强调色"), accent_row)
+        appearance_form.addRow(tr("强调色"), self._follow_accent)
+        appearance_form.addRow("", self._accent_button)
         self._update_accent_button()
 
         self._density_combo = QComboBox()
@@ -648,17 +686,15 @@ class SettingsDialog(QDialog):
         font_label = QLabel(f"Inter / {ui_family()}")
         font_label.setProperty("variant", "secondary")
         appearance_form.addRow(tr("界面字体"), font_label)
-        layout.addWidget(appearance)
-
-        workspace = QGroupBox(tr("工作区"))
-        workspace_form = QFormLayout(workspace)
-        workspace_form.setSpacing(self._m.space_sm)
+        font_label.setWordWrap(True)
         self._layout_combo = QComboBox()
         for mode in LAYOUTS:
             self._layout_combo.addItem(tr(LAYOUT_LABELS[mode]), mode)
         self._select(self._layout_combo, self.settings.value(KEY_LAYOUT, LAYOUTS[0]), LAYOUTS[0])
-        workspace_form.addRow(tr("布局模式"), self._layout_combo)
-        layout.addWidget(workspace)
+        appearance_form.addRow(tr("布局模式"), self._layout_combo)
+        layout.addWidget(appearance)
+        for form in (appearance_form, export_form):
+            form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
 
         layout.addStretch(1)
         return page
@@ -668,7 +704,8 @@ class SettingsDialog(QDialog):
 
     def _update_accent_button(self) -> None:
         color = self._accent_value or self.theme.accent
-        self._accent_button.setText(tr("选择颜色…（当前 {0}）", color))
+        self._accent_button.setText(tr("选色… {0}", color))
+        self._accent_button.setToolTip(tr("选择颜色…（当前 {0}）", color))
         self._accent_button.setEnabled(not self._follow_accent.isChecked())
 
     def _pick_accent(self) -> None:
@@ -691,6 +728,7 @@ class SettingsDialog(QDialog):
         card = QWidget()
         card.setProperty("role", "settingsCard")
         form = QFormLayout(card)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.setSpacing(self._m.space_sm)
 
         self._text_spin = QSpinBox()
@@ -768,6 +806,7 @@ class SettingsDialog(QDialog):
 
     def _apply_settings(self) -> None:
         save_bindings(self.settings, self.shortcut_page.bindings)
+        self.settings.set_value(KEY_UPDATE_SOURCE, self.updates_page.source.currentData())
         auto = self.updates_page.auto.isChecked()
         self.settings.set_value(KEY_UPDATE_AUTO, auto)
         if self.checker.auto_action is not None:

@@ -83,6 +83,7 @@ class MainWindowTests(unittest.TestCase):
         self.window = MainWindow(settings=self.settings, theme=self.theme)
         self.addCleanup(self.window.deleteLater)
         self.addCleanup(self.window.close)
+        self.addCleanup(setattr, self.window, "_close_choice", lambda pending: "discard")
 
     def test_saved_shortcuts_update_existing_tabs_new_tabs_and_real_input(self):
         from zipmerge.ui.settings_dialog import SettingsDialog
@@ -146,6 +147,191 @@ class MainWindowTests(unittest.TestCase):
         self.assertEqual(tab._layout.contentsMargins().right(), WORKSPACE_GAP)
         self.assertEqual(tab._layout.contentsMargins().bottom(), WORKSPACE_GAP)
         self.assertEqual(tab._layout.spacing(), WORKSPACE_GAP)
+
+    def test_workspace_space_holding_text_modal_and_custom_play(self):
+        from PySide6.QtCore import QEvent
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtWidgets import QDialog
+        from zipmerge.ui.shortcuts import save_bindings
+        w = self.window
+        w.show()
+        w.activateWindow()
+        tab = w.current_tab()
+        preview = tab.preview_panel
+        calls = []
+        preview.toggle_playback = lambda: calls.append(1)
+        edit = tab.export_bar._project_edit
+        for widget in (tab.target_panel.view, tab.source_panel.view, tab.export_bar._export_button,
+                       tab.export_bar._format_combo, w.settings_button):
+            widget.setFocus()
+            _app.processEvents()
+            calls.clear()
+            for repeat in (False, True, True, True):
+                _app.sendEvent(widget, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.NoModifier, " ", repeat))
+            QTest.keyRelease(widget, Qt.Key_Space)
+            self.assertEqual(calls, [1])
+        edit.setFocus()
+        QTest.keyClick(edit, Qt.Key_Space)
+        self.assertEqual(edit.text(), " ")
+        dialog = QDialog(w)
+        dialog.setModal(True)
+        dialog.show()
+        QTest.keyClick(dialog, Qt.Key_Space)
+        dialog.reject()
+        self.assertEqual(calls, [1])
+        save_bindings(w.settings, {**w.shortcuts.keys, "play": ("F8",)})
+        w.shortcuts.reload()
+        view = tab.target_panel.view
+        w.activateWindow()
+        view.setFocus()
+        _app.processEvents()
+        QTest.keyClick(view, Qt.Key_Space)
+        self.assertEqual(calls, [1])
+        QTest.keyClick(view, Qt.Key_F8)
+        self.assertEqual(calls, [1, 1])
+
+    def test_playback_excludes_preedit_and_popups(self):
+        from PySide6.QtGui import QInputMethodEvent
+        w = self.window
+        w.show()
+        w.activateWindow()
+        tab = w.current_tab()
+        view = tab.target_panel.view
+        view.setFocus()
+        _app.processEvents()
+        with mock.patch.object(tab.preview_panel, "toggle_playback") as toggle:
+            _app.sendEvent(view, QInputMethodEvent("正在输入", []))
+            QTest.keyClick(view, Qt.Key.Key_Space)
+            _app.sendEvent(view, QInputMethodEvent())
+            combo = tab.export_bar._format_combo
+            combo.showPopup()
+            _app.processEvents()
+            self.assertIsNotNone(_app.activePopupWidget())
+            QTest.keyClick(combo.view(), Qt.Key.Key_Space)
+            combo.hidePopup()
+            toggle.assert_not_called()
+
+    def test_edit_actions_follow_selection_and_source_focus(self):
+        w = self.window
+        w.show()
+        w.activateWindow()
+        tab = w.current_tab()
+        panel = tab.target_panel
+        actions = (w.act_copy, w.act_cut, w.act_paste, w.act_delete, w.act_rename,
+                   w.act_flatten, w.act_flatten_depth, w.act_locate)
+        self.assertFalse(any(action.isEnabled() for action in actions))
+        wrap = tab.session.import_archive(self._archive())
+        tab.source_panel.refresh()
+        _app.processEvents()
+        panel.view.setFocus()
+        panel.view.setCurrentIndex(panel.model.index_for_node(wrap))
+        _app.processEvents()
+        self.assertTrue(all(x.isEnabled() for x in actions if x != w.act_paste))
+        tab.export_bar._project_edit.setFocus()
+        self.assertFalse(w.act_delete.isEnabled())
+        self.assertFalse(w.act_cut.isEnabled())
+        tab.source_panel.view.setFocus()
+        tab.source_panel.view.setCurrentIndex(tab.source_panel.model.index(0, 0))
+        _app.processEvents()
+        self.assertTrue(w.act_copy.isEnabled())
+        self.assertFalse(w.act_delete.isEnabled())
+        panel.view.setFocus()
+        panel.view.setCurrentIndex(panel.model.index_for_node(next(wrap.iter_files())))
+        self.assertFalse(w.act_flatten.isEnabled())
+        w.act_cut.trigger()
+        self.assertTrue(w.act_paste.isEnabled())
+        tab.session.delete(panel.selected_nodes())
+        self.assertFalse(w.act_paste.isEnabled())
+
+    def test_disk_estimate_coalesces_and_rejects_stale_results(self):
+        tab = self.window.current_tab()
+        folder = self.tmp / "音效文件夹"
+        folder.mkdir()
+        (folder / "测试.wav").write_bytes(b"123")
+        bar = tab.export_bar
+        tab.session.import_disk_paths([folder])
+        old = bar._scan_cancel
+        for i in range(3):
+            tab.session.new_folder(tab.session.root, str(i))
+        self.assertTrue(bar._scan_timer.isActive())
+        for _ in range(60):
+            QTest.qWait(20)
+            if not bar._estimating:
+                break
+        self.assertFalse(bar._estimating)
+        bar._disk_estimated(old, 99, 100)
+        self.assertEqual((bar._estimated_file_count, bar._estimated_size), (1, 3))
+
+    def test_isolated_drafts_shared_templates_and_unique_labels(self):
+        from zipmerge.ui.settings_dialog import SettingsDialog
+        w = self.window
+        w.show()
+        _app.processEvents()
+        a = w.current_tab()
+        first = a.export_bar
+        first._project_edit.setText("项目甲")
+        first._dir_edit.setText(str(self.tmp / "甲"))
+        first._on_dir_text_edited("")
+        first._on_dir_changed()
+        second = w.new_tab().export_bar
+        self.assertEqual(second.fields().project, "")
+        second._project_edit.setText("项目乙")
+        second._format_combo.setCurrentIndex(second._format_combo.findData("7z"))
+        second.save_template("乙方案")
+        self.assertGreaterEqual(first._template_combo.findData("乙方案"), 0)
+        before = [bar.draft_signature() for bar in (first, second)]
+        def edit():
+            dialog = _app.activeModalWidget()
+            dialog._output_edit.setText(str(self.tmp / "新默认"))
+            dialog.accept()
+        QTimer.singleShot(0, edit)
+        with mock.patch.object(SettingsDialog, "_apply_integration", lambda self: None):
+            w._open_settings("general")
+        self.assertEqual([bar.draft_signature() for bar in (first, second)], before)
+        self.assertEqual(w.new_tab().export_bar.output_directory(), self.tmp / "新默认")
+        w._close_tab(1)
+        w.new_tab()
+        self.assertEqual(len({tab.session.name for tab in w._workspaces()}), 3)
+
+    def test_close_guards_export_failure_undo_and_multiple_sessions(self):
+        w = self.window
+        a = w.current_tab()
+        a.session.new_folder(a.session.root, "甲")
+        self.assertTrue(w._tabs.tabText(0).endswith("*"))
+        with mock.patch.object(w, "_close_choice", return_value="cancel"):
+            w._close_tab(0)
+        self.assertIs(a, w.current_tab())
+        b = w.new_tab()
+        b.session.new_folder(b.session.root, "乙")
+        with mock.patch.object(w, "_close_choice", return_value="export") as ask, \
+             mock.patch("zipmerge.ui.main_window.run_export_dialog", side_effect=[object(), None]):
+            self.assertFalse(w.close())
+            ask.assert_called_once_with([a, b])
+        self.assertFalse(a.dirty)
+        self.assertTrue(b.dirty)
+        self.assertEqual(w._tabs.count(), 2)
+        a.session.new_folder(a.session.root, "另一个")
+        self.assertTrue(a.dirty)
+        a.session.undo.undo()
+        self.assertFalse(a.dirty)
+        a.export_bar._project_edit.setText("改名")
+        self.assertTrue(a.dirty)
+        with mock.patch.object(w, "_close_choice", return_value="discard"):
+            w._close_tab(1)
+        self.assertEqual(w._tabs.count(), 1)
+
+    def test_reattach_and_reveal_without_relisting(self):
+        from zipmerge.engine.sevenzip import ArchiveListing, ArchiveEntry
+        tab = self.window.current_tab()
+        path = self.tmp / "中文素材.zip"
+        node = tab.session.mount_archive(path, ArchiveListing([ArchiveEntry("招式.wav")]))
+        tab.session.undo.undo()
+        with mock.patch("zipmerge.core.session.list_with_info", side_effect=AssertionError):
+            for _ in range(2):
+                tab.source_panel.add_archives([path])
+                _app.processEvents()
+                self.assertEqual(tab.session.root.children, [node])
+                self.assertIs(tab.target_panel.current_node(), node)
 
     def test_new_and_close_tabs(self) -> None:
         second = self.window.new_tab()
@@ -305,9 +491,105 @@ class MainWindowTests(unittest.TestCase):
         self.assertTrue(tab.session.has_content)
         self.assertTrue(self.window.act_undo.isEnabled())
 
-    def test_menu_actions_disabled_without_tab(self) -> None:
-        # 关闭唯一标签时会立刻补一个新标签，因此这里只验证有标签时动作可用
-        self.assertTrue(self.window.act_export.isEnabled())
+    def test_narrow_workspace_keeps_manual_column_and_complete_tooltip(self):
+        window = self.window
+        window.resize(840, 610)
+        window.show()
+        tab = window.current_tab()
+        name = "战斗音效_超长文件名_第七版_English_002.wav"
+        tab.session.new_folder(tab.session.root, name)
+        _app.processEvents()
+        view = tab.target_panel.view
+        for tree in (tab.source_panel.view, view):
+            self.assertEqual(tree.textElideMode(), Qt.TextElideMode.ElideMiddle)
+            self.assertEqual(tree.horizontalScrollBar().maximum(), 0)
+        self.assertIn(name, view.model().index(0, 0).data(Qt.ItemDataRole.ToolTipRole))
+        self.assertGreater(view.columnWidth(0), view.viewport().width() * 0.72)
+        view.setColumnWidth(0, 165)
+        window.resize(1200, 700)
+        _app.processEvents()
+        self.assertEqual(view.columnWidth(0), 165)
+        for field in tab.export_bar._fields().values():
+            self.assertTrue(field.accessibleName())
+            self.assertTrue(field.toolTip())
+
+    def test_install_requires_allowed_close_and_a_fresh_verification(self):
+        from PySide6.QtCore import QStandardPaths
+        from tests.test_updates import metadata, parse, policy, BODY
+
+        window = self.window
+        window.show()
+        tab = window.current_tab()
+        tab.session.new_folder(tab.session.root, "待交付")
+        u = window.updates
+        self.enterContext(mock.patch.object(QStandardPaths, "writableLocation", return_value=str(self.tmp)))
+        u.policy = policy()
+        u.release = parse(metadata("1.0.0"))
+        u.cache_path.parent.mkdir(parents=True)
+        u.cache_path.write_bytes(b"X" * len(BODY))
+        u._transition("ready", "ready")
+        def wait_for_verification():
+            for _ in range(300):
+                if not u.busy:
+                    return
+                QTest.qWait(10)
+            self.fail("Installer verification timed out")
+
+        starts = []
+        u.launch_installer = lambda: starts.append((window.isVisible(), u.closed))
+        for choice in ("cancel", "export"):
+            with (mock.patch.object(window, "_close_choice", return_value=choice),
+                  mock.patch.object(tab.export_bar, "request_export", return_value=None)):
+                window.update_button.click()
+                self.assertTrue(window.isVisible())
+                self.assertEqual(u.state, "ready")
+        window._close_choice = lambda pending: "discard"
+        window.update_button.click()
+        wait_for_verification()
+        self.assertEqual(u.state, "failed")
+        self.assertTrue(window.isVisible())
+        self.assertEqual(starts, [])
+        u.cache_path.write_bytes(BODY)
+        u._transition("ready", "ready")
+        window.update_button.click()
+        tab.session.new_folder(tab.session.root, "复验期间有新操作")
+        wait_for_verification()
+        self.assertEqual(starts, [])
+        self.assertTrue(window.isVisible())
+        window.update_button.click()
+        wait_for_verification()
+        self.assertEqual(starts, [(False, True)])
+
+    def test_motion_off_keeps_drop_feedback_and_immediate_panel_changes(self):
+        from zipmerge.ui.design.motion import drop_feedback, set_animations_enabled
+        self.addCleanup(set_animations_enabled, None)
+        set_animations_enabled(False)
+        self.window.show()
+        tab = self.window.current_tab()
+        tab.set_panel_visible("preview", False)
+        self.assertTrue(tab.preview_panel.isHidden())
+        self.window.statusBar().showMessage("任务完成")
+        self.assertIsNone(self.window.statusBar().graphicsEffect())
+        viewport = tab.target_panel.view.viewport()
+        drop_feedback(viewport, True)
+        self.assertTrue(viewport._drop_outline.isVisible())
+        self.assertIsNone(viewport._drop_outline.graphicsEffect())
+        self.assertTrue(viewport._drop_outline.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+        drop_feedback(viewport, False)
+        self.assertIsNone(viewport._drop_outline)
+
+    def test_empty_session_highlights_add_and_disables_delivery(self) -> None:
+        tab = self.window.current_tab()
+        add = self.window._toolbar.widgetForAction(self.window.act_add)
+        for has_content in (False, True, False):
+            self.assertEqual(add.property("emptySession"), not has_content)
+            for action in (self.window.act_export, tab.export_bar._export_button, tab.export_bar._temporary_button):
+                self.assertEqual(action.isEnabled(), has_content)
+            if has_content:
+                self.window._action_undo()
+            elif not tab.session.undo.can_redo:
+                tab.session.new_folder(tab.session.root, "交付")
+            _app.processEvents()
 
     def test_internal_tree_drop_on_window_never_requests_file_urls(self) -> None:
         internal = QMimeData()

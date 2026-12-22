@@ -10,7 +10,8 @@ from PySide6.QtGui import QPainter, QPalette
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QLayout, QLineEdit, QSizePolicy, QToolButton, QWidget
 
 from ..i18n import tr
-from .design.tokens import COMFORTABLE as M
+from .design import icon as design_icon
+from .design.tokens import COMFORTABLE as M, Palette
 
 
 class _PathSegment(QLineEdit):
@@ -66,11 +67,29 @@ class OutputPathField(QWidget):
         row.addWidget(self.directory)
         row.addWidget(self._separator)
         row.addWidget(self.filename, 1)
+        self._estimate = QLabel()
+        self._estimate.setProperty("variant", "caption")
+        self._warning = QLabel()
+        self._conflict = QLabel(tr("已存在"))
+        self._conflict.setProperty("variant", "warning")
+        for label in (self._estimate, self._warning, self._conflict):
+            label.setContentsMargins(M.space_xs, 0, M.space_xs, 0)
+            label.hide()
+            row.addWidget(label)
         row.addWidget(self.browse)
         self.directory.installEventFilter(self)
         for edit in (self.directory, self.filename):
             edit.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             edit.customContextMenuRequested.connect(lambda pos, e=edit: self._context_menu(e, pos))
+
+    def set_palette(self, palette: Palette):
+        size = M.icon_sm
+        self._warning.setPixmap(design_icon("warning", size, palette.warning).pixmap(size, size))
+        self._fit_directory()
+
+    def set_estimate(self, text):
+        self._estimate.setText(text)
+        self._fit_directory()
 
     def set_target(self, target: Path) -> None:
         full = str(target)
@@ -87,6 +106,8 @@ class OutputPathField(QWidget):
     def set_conflict(self, conflict: bool) -> None:
         if bool(self.property("conflict")) != conflict:
             self.setProperty("conflict", conflict)
+            self.setAccessibleDescription(tr("已存在同名文件，导出时会要求确认") if conflict else "")
+            self._fit_directory()
             self.style().unpolish(self)
             self.style().polish(self)
             self.update()
@@ -112,12 +133,23 @@ class OutputPathField(QWidget):
         self._separator.setVisible(bool(separator))
         separator_width = self._separator.sizeHint().width() if separator else 0
         room = max(0, self.contentsRect().width() - M.space_sm - self.browse.width() - separator_width)
+        conflict = bool(self.property("conflict"))
+        self._warning.setVisible(conflict)
+        self._conflict.setVisible(conflict)
+        if conflict:
+            room -= self._warning.sizeHint().width() + self._conflict.sizeHint().width()
+        reserve = self.fontMetrics().averageCharWidth() * 26
+        show_estimate = bool(self._estimate.text()) and room >= reserve + self._estimate.sizeHint().width()
+        self._estimate.setVisible(show_estimate)
+        if show_estimate:
+            room -= self._estimate.sizeHint().width()
+        room = max(0, room)
         filename_width = self.filename.fontMetrics().horizontalAdvance(self.filename.text()) + M.space_xs
         self.directory.setFixedWidth(min(wanted, room - min(filename_width, 2 * room // 3)))
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
         hint = super().sizeHint()
-        hint.setWidth(24 * self.fontMetrics().averageCharWidth() + self.browse.width() + M.space_md)
+        hint.setWidth(17 * self.fontMetrics().averageCharWidth() + self.browse.width() + M.space_md)
         return hint
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt API

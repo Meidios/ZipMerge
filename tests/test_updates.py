@@ -1,5 +1,5 @@
 """Exercise release selection, prompt choices and the real Qt download pipeline."""
-import hashlib
+from dataclasses import replace
 import json
 import os
 import tempfile
@@ -13,10 +13,12 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEventLoop, QSettings, QStandardPaths, QTimer, QUrl
-from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
-from PySide6.QtWidgets import QApplication, QMainWindow, QDialogButtonBox, QMessageBox, QProgressDialog
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
+from PySide6.QtWidgets import QApplication, QMainWindow, QDialogButtonBox, QMessageBox
 
-from zipmerge.core.updates import RELEASES, available_release, localized_notes
+from tools import update_probe, github_update
+from zipmerge.core.updates import GITHUB_API, github_manifest, github_installer, github_notes, github_cdn
+from zipmerge.core.updates import UpdatePolicy, check_release, localized_notes, verify_manifest
 from zipmerge.ui import update_checker
 from zipmerge.ui.update_checker import UpdateChecker
 from zipmerge.util.settings import KEY_UPDATE_AUTO, KEY_UPDATE_SKIPPED, Settings
@@ -24,48 +26,103 @@ from zipmerge.util.settings import KEY_UPDATE_AUTO, KEY_UPDATE_SKIPPED, Settings
 BODY = b"update fixture" * 20000
 
 
+# Synthetic SDK vectors, validated by PaidPlan verifyManifest, runUpdateProbe
+# and verifyGrant. No signing material or live endpoints in this fixture.
+FIXTURE = json.loads(Path(__file__).with_name("meidios_synthetic.json").read_text(encoding="utf-8"))
+
+
+def policy():
+    return UpdatePolicy("https://example.invalid/zipmerge/updates/", FIXTURE["update"], 268435456, 1, True)
+
+
 def metadata(version="0.1.11"):
-    name = f"ZipMerge-Setup-{version}.exe"
-    return {"tag_name": "v" + version, "draft": False, "prerelease": False,
-            "assets": [{"name": name, "state": "uploaded",
-                        "browser_download_url": f"{RELEASES}/download/v{version}/{name}",
-                        "digest": "sha256:" + hashlib.sha256(BODY).hexdigest(), "size": len(BODY)}]}
+    return FIXTURE["releases"][version].encode()
 
 
-def parse(info, current="0.1.10"):
-    return available_release(json.dumps(info).encode(), current)
+def parse(info):
+    return verify_manifest(info, policy())
 
 
 class ReleaseTests(unittest.TestCase):
-    def test_release_notes_with_and_without_assets_or_translations(self):
-        body = "## 简体中文\r\n修复预览。\r\n## English\r\nPreview fix."
-        for assets in (metadata()["assets"], []):
-            release = parse(dict(metadata(), body=body, assets=assets))
-            self.assertEqual(localized_notes(release.notes, "zh_TW"), "修复预览。")
-            self.assertEqual(localized_notes(release.notes, "en"), "Preview fix.")
-        self.assertEqual(parse(dict(metadata(), body=None)).notes, "")
-        self.assertEqual(localized_notes("Notes without headings", "zh_CN"), "Notes without headings")
+    def test_signed_localized_notes_and_version_order(self):
+        release = parse(metadata())
+        self.assertEqual(localized_notes(release.notes, "zh_TW"), "修复预览。")
+        self.assertEqual(localized_notes(release.notes, "en"), "Preview fix.")
+        self.assertEqual(parse(metadata("0.1.10")).notes, "")
+        for version, phase in (("0.1.9", "obsolete"), ("0.1.10", "current"), ("0.1.11", "available")):
+            self.assertEqual(check_release(metadata(version), "0.1.10", policy())[0], phase)
 
-    def test_only_newer_stable_numeric_versions(self):
-        self.assertEqual(parse(metadata("0.1.10"), "0.1.9").version, "0.1.10")
-        for version in ("0.1.9", "0.1.10"):
-            self.assertIsNone(parse(metadata(version)))
-        for flag in ("draft", "prerelease"):
-            self.assertIsNone(parse(dict(metadata(), **{flag: True})))
-        with self.assertRaises(ValueError):
-            parse(metadata("../next"))
-        with self.assertRaises(ValueError):
-            available_release(b"<html>", "0.1.10")
+    def test_strict_wire_signature_binding_and_policy(self):
+        raw = metadata()
+        for bad in (raw.replace(b"Preview", b"Changed"), raw[:-1], raw[:-1]+b"\r\n", raw+b" ",
+                    b'{"product":"zipmerge",' + raw[1:], b"<html>", b"x"*65537, metadata("2.0.0"),
+                    raw.replace(b"zipmerge", b"other"), raw.replace(b"stable", b"beta"),
+                    raw.replace(b"x64", b"arm"), raw.replace(b"Setup-", b"../"),
+                    raw.replace(b"0.1.11", b"0.1.01")):
+            with self.assertRaises(ValueError):
+                parse(bad)
+        for invalid in (dict(max_bytes=1), dict(include_zero_major=False), dict(public_blob=FIXTURE["license"]),
+                        dict(base="http://example.invalid/zipmerge/updates/"), dict(public_blob="")):
+            with self.assertRaises(ValueError):
+                verify_manifest(raw, replace(policy(), **invalid))
 
-    def test_incomplete_or_untrusted_asset_is_page_only(self):
-        for key, bad in (("name", "Other.exe"), ("digest", None), ("size", -1),
-                         ("state", "new"), ("browser_download_url", "https://example.com/a.exe")):
-            info = metadata()
-            info["html_url"] = "https://example.com/"
-            info["assets"][0][key] = bad
-            release = parse(info)
-            self.assertIsNone(release.installer)
-            self.assertEqual(release.page, RELEASES + "/tag/v0.1.11")
+    @patch.object(update_probe, "__version__", "0.1.10")
+    def test_probe_matches_paidplan_byte_for_byte(self):
+        flag = ["--meidios-update-probe"]
+        for version, expected in FIXTURE["reports"].items():
+            requests = []
+            def fetch(url, limit, consume, *, asset):
+                requests.append(url)
+                consume(BODY if asset else metadata(version))
+            self.assertEqual(update_probe.run(flag, policy(), fetch), expected.encode())
+            urls = [policy().base + "latest.json"]
+            if version == "0.1.11":
+                urls.append(policy().base + "releases/0.1.11/ZipMerge-Setup-0.1.11.exe")
+            self.assertEqual(requests, urls)
+        for manifest, body in ((metadata("0.1.9"), BODY), (metadata()[:-1], BODY), (metadata(), BODY[:-1]),
+                               (metadata(), b"x"*len(BODY)), (metadata(), BODY+b"x")):
+            with self.assertRaises(ValueError):
+                update_probe.run(flag, policy(), lambda *a, asset: a[2](body if asset else manifest))
+        with self.assertRaises(ValueError):
+            update_probe.run(flag + ["--base"], policy(), self.fail)
+        with self.assertRaises(ValueError):
+            update_probe.run(flag, None, self.fail)
+        info = update_probe.run(["--meidios-update-probe-info"], policy(), self.fail)
+        self.assertEqual(json.loads(info)["running"], "0.1.10")
+
+
+    def test_github_format_and_repository_scoped_handoff(self):
+        raw = metadata()
+        info = dict(tag_name="v0.1.11", draft=False, prerelease=False, body=github_notes("说明", raw))
+        self.assertEqual(github_manifest(json.dumps(info).encode()), raw)
+        for override in (dict(draft=True), dict(prerelease=True), dict(tag_name="v0.1.12"),
+                         dict(body="unsigned"), dict(body=info["body"]*2)):
+            with self.assertRaises(ValueError):
+                github_manifest(json.dumps(info | override).encode())
+        original = github_installer("0.1.11")
+        url = ("https://release-assets.githubusercontent.com/github-production-release-asset/"
+               "1437910067/00000000-0000-4000-8000-000000000001?test=1")
+        self.assertTrue(github_cdn(original, url))
+        for src, dst in ((original, url.replace("1437910067", "123")), (original, url.replace("https:", "http:")),
+                         (original, url.replace(".com/", ".com.evil/")), (url, url),
+                         (original.replace("Meidios", "other"), url), (policy().base, url)):
+            self.assertFalse(github_cdn(src, dst))
+
+    def test_mirror_verifies_bytes_before_staging(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            def fetch(url, limit, consume):
+                consume(metadata() if url.endswith("latest.json") else body)
+            body = BODY
+            github_update.stage(out/"ok", "0.1.11", "release", policy(), fetch)
+            self.assertEqual((out/"ok/latest.json").read_bytes(), metadata())
+            self.assertEqual((out/"ok/ZipMerge-Setup-0.1.11.exe").read_bytes(), BODY)
+            with self.assertRaises(ValueError):
+                github_update.stage(out/"wrong", "0.1.12", "release", policy(), fetch)
+            body = b"x"*len(BODY)
+            with self.assertRaises(ValueError):
+                github_update.stage(out/"bad", "0.1.11", "release", policy(), fetch)
+            self.assertFalse(list((out/"bad").glob("*.exe")))
 
 
 class UpdateUITests(unittest.TestCase):
@@ -80,13 +137,37 @@ class UpdateUITests(unittest.TestCase):
         self.window = QMainWindow()
         self.window.settings = Settings("ZipMergeTest", "Updater")
         self.window.settings._store = QSettings(str(self.root / "settings.ini"), QSettings.Format.IniFormat)
+        self.enterContext(patch.object(update_checker, "build_policy", return_value=policy()))
+        self.enterContext(patch.object(update_checker, "__version__", "0.1.10"))
+        self.window.settings.set_value(update_checker.KEY_UPDATE_SOURCE, "cos")
         self.u = UpdateChecker(self.window)
+        self.enterContext(patch.object(QStandardPaths, "writableLocation", return_value=str(self.root)))
         self.u.add_menu(self.window.menuBar().addMenu("帮助"))
         self.addCleanup(self.window.deleteLater)
         self.addCleanup(self.window.close)
         self.addCleanup(self.u.shutdown)
         self.window.show()
         self.app.processEvents()
+
+    def restart(self):
+        self.u.shutdown()
+        self.u = UpdateChecker(self.window)
+        self.addCleanup(self.u.shutdown)
+        self.u.startup()
+
+    def test_no_fallback_or_download_on_untrusted_input(self):
+        with patch.object(update_checker, "build_policy", return_value=None):
+            disabled = UpdateChecker(self.window)
+        with patch.object(disabled, "_get") as fetch:
+            disabled.check(manual=True)
+            disabled.startup()
+            self.assertIn("停用", disabled.status)
+            fetch.assert_not_called()
+        with patch.object(self.u, "_get") as fetch:
+            self.u.release = replace(parse(metadata()), version="1.0.0")
+            self.u._download(self.u.release)
+            fetch.assert_not_called()
+            self.assertIsNone(self.u.release)
 
     def click(self, label):
         def choose():
@@ -95,24 +176,94 @@ class UpdateUITests(unittest.TestCase):
             button.click()
         QTimer.singleShot(0, choose)
 
+    def test_auto_selects_newest_signed_feed_and_rejects_conflicts(self):
+        calls = []
+        def fetch(url, limit, consume, done):
+            calls.append(url)
+            if url == GITHUB_API:
+                consume(json.dumps(dict(tag_name="v0.1.12", draft=False, prerelease=False,
+                                        body=github_notes("", metadata("0.1.12")))).encode())
+            else:
+                consume(metadata())
+            done("", False)
+        with patch.object(self.u, "_get", side_effect=fetch), patch.object(self.u, "_offer"):
+            self.u.check(manual=True, source="auto")
+            self.assertEqual(self.u.release.version, "0.1.12")
+            self.assertEqual(self.u._mirrors, ("github",))
+            self.assertEqual(calls, [policy().base+"latest.json", GITHUB_API])
+            calls.clear()
+            self.u.check(manual=True, source="github")
+            self.assertEqual(calls, [GITHUB_API])
+            other = parse(metadata())
+            changed = replace(other, installer=replace(other.installer, sha256="0"*64))
+            with patch.object(update_checker, "check_release",
+                              side_effect=[("available", other), ("available", changed)]):
+                self.u.check(manual=True, inline=True, source="auto")
+                self.assertIsNone(self.u.release)
+                self.assertIn("不一致", self.u.status)
+
+    def test_dual_download_restarts_on_network_failure_and_preserves_identity(self):
+        urls = []
+        def fetch(url, limit, consume, done, *, asset=False):
+            urls.append(url)
+            if asset:
+                if url.startswith(policy().base):
+                    consume(BODY[:300])
+                    done("offline", False)
+                    return
+                consume(BODY)
+            elif url == GITHUB_API:
+                consume(json.dumps(dict(tag_name="v0.1.11", draft=False, prerelease=False,
+                                        body=github_notes("", metadata()))).encode())
+            else:
+                consume(metadata())
+            done("", False)
+        with patch.object(self.u, "_get", side_effect=fetch):
+            self.u.check(source="auto")
+            self.u.activate()
+            self.wait_until_idle()
+            self.assertEqual(self.u.state, "ready")
+            self.assertEqual(self.u.cache_path.read_bytes(), BODY)
+            self.assertEqual(urls[-2:], [parse(metadata()).installer.url, github_installer("0.1.11")])
+            self.assertFalse(list(self.u.cache_path.parent.glob("*.part")))
+
+    def test_unavailable_or_invalid_feed_never_supplies_download(self):
+        def fetch(url, limit, consume, done):
+            if url == GITHUB_API:
+                consume(b"{}")
+            else:
+                consume(metadata())
+            done("", False)
+        with patch.object(self.u, "_get", side_effect=fetch):
+            self.u.check(source="auto")
+            self.assertEqual(self.u._mirrors, ("cos",))
+            self.u.check(source="github", manual=True, inline=True)
+            self.assertIsNone(self.u.release)
+            self.assertIn("GitHub", self.u.status)
+
     def test_skip_survives_restart_manual_check_and_next_version(self):
         info = metadata()
         def fetch(url, limit, consume, done):
-            consume(json.dumps(info).encode())
+            consume(info)
             done("", False)
         with patch.object(self.u, "_get", side_effect=fetch) as get, patch.object(update_checker, "__version__", "0.1.10"):
             self.click("跳过此版本")
-            self.u.check()
+            self.u.check(manual=True)
             self.assertEqual(self.window.settings.value(KEY_UPDATE_SKIPPED), "0.1.11")
             with patch.object(self.u, "_offer") as offer:
+                self.u.startup()
+                self.assertEqual(get.call_count, 1)
+                self.u._startup_checked = False
                 self.u.startup()
                 self.assertEqual(get.call_count, 2)
                 offer.assert_not_called()
                 self.u.check(manual=True)
                 self.assertEqual(offer.call_args.args[0].version, "0.1.11")
+                self.u._startup_checked = False
                 info = metadata("0.1.12")
                 self.u.startup()
-                self.assertEqual(offer.call_args.args[0].version, "0.1.12")
+                self.assertEqual(self.u.release.version, "0.1.12")
+                offer.assert_called_once()
             self.window.settings.set_value(KEY_UPDATE_AUTO, False)
             prior = get.call_count
             self.u.check()
@@ -127,7 +278,7 @@ class UpdateUITests(unittest.TestCase):
 
         def fetch(url, limit, consume, done):
             version, error = next(responses)
-            consume(json.dumps(metadata(version)).encode())
+            consume(metadata(version))
             done(error, False)
 
         with (patch.object(update_checker, "__version__", "0.1.14"),
@@ -135,25 +286,28 @@ class UpdateUITests(unittest.TestCase):
               patch.object(self.u, "_offer") as offer):
             self.u.startup()
             self.u.startup()
+            self.assertEqual(get.call_count, 1)
+            self.u._startup_checked = False
+            self.u.startup()
+            self.assertIn("offline", self.u.status)
             offer.assert_not_called()
+            self.u._startup_checked = False
             self.u.startup()
             self.assertEqual(get.call_count, 3)
-            offer.assert_called_once()
-            self.assertEqual(offer.call_args.args[0].version, "0.1.15")
+            offer.assert_not_called()
+            self.assertEqual(self.u.state, "available")
+            self.assertEqual(self.u.release.version, "0.1.15")
 
-    def test_page_update_and_dismiss_are_distinct(self):
+    def test_update_and_dismiss_are_distinct(self):
         release = parse(metadata())
-        with patch.object(self.u, "_download") as download, patch.object(self.u, "_open_page") as page:
-            self.click("打开 GitHub Release")
-            self.u._offer(release)
-            page.assert_called_once_with(release.page)
-            self.click("稍后")
+        with patch.object(self.u, "_download") as download:
+            self.click("暂不下载")
             self.u._offer(release)
             download.assert_not_called()
             self.assertFalse(self.window.settings.contains(KEY_UPDATE_SKIPPED))
-            self.click("下载并更新")
+            self.click("立即下载")
             self.u._offer(release)
-            download.assert_called_once_with(release)
+            download.assert_called_once_with(release, manual=True)
 
     def test_check_errors_and_no_update(self):
         def stub(error, body):
@@ -167,12 +321,13 @@ class UpdateUITests(unittest.TestCase):
                 error.assert_not_called()
                 self.u.check(manual=True)
                 error.assert_called_once()
-            with patch.object(self.u, "_get", side_effect=stub("", json.dumps(metadata("0.1.0")).encode())):
+            with patch.object(self.u, "_get", side_effect=stub("", metadata("0.1.10"))):
                 self.u.check(manual=True)
-                notice.assert_called_once()
+                notice.assert_not_called()
+                self.assertIn("没有可用", self.u.status)
 
     def test_inline_check_keeps_status_on_page_with_no_modal_notice(self):
-        body = json.dumps(metadata("0.0.1")).encode()
+        body = metadata("0.1.10")
         def fetch(url, limit, consume, done):
             consume(body)
             done("", False)
@@ -194,20 +349,122 @@ class UpdateUITests(unittest.TestCase):
                 self.u.startup()
                 history.assert_not_called()
             with patch.object(update_checker, "__version__", "0.1.15"):
-                self.u.startup()
+                self.restart()
                 self.u.startup()
                 history.assert_called_once_with(self.window, "0.1.14")
             with patch.object(update_checker, "__version__", "0.1.13"):
                 self.u.startup()
                 self.assertEqual(history.call_count, 1)
 
+    def wait_until_idle(self):
+        loop = QEventLoop()
+        def changed():
+            if not self.u.busy:
+                loop.quit()
+        if self.u.busy:
+            self.u.state_changed.connect(changed)
+            timer = QTimer(loop)
+            timer.timeout.connect(loop.quit)
+            timer.start(3000)
+            loop.exec()
+            self.u.state_changed.disconnect(changed)
+        self.assertFalse(self.u.busy)
+
+    def test_cache_requires_fresh_metadata_version_size_and_digest(self):
+        release = parse(metadata())
+        self.u.cache_path.parent.mkdir(parents=True)
+        self.u.cache_path.write_bytes(BODY)
+        self.window.settings.set_value(update_checker.KEY_UPDATE_CACHED_VERSION, release.version)
+
+        def fetch(url, limit, consume, done):
+            consume(metadata())
+            done("", False)
+
+        with (patch.object(update_checker, "__version__", "0.1.10"),
+              patch.object(self.u, "_get", side_effect=fetch), patch.object(self.u, "_offer_install") as prompt,
+              patch.object(self.u, "_offer") as offer):
+            self.u.check()
+            self.wait_until_idle()
+            self.assertEqual(self.u.state, "ready")
+            prompt.assert_not_called()
+            self.u.check(manual=True)
+            self.wait_until_idle()
+            prompt.assert_called_once()
+            offer.assert_not_called()
+            with patch.object(self.u, "_get", side_effect=lambda *args: args[-1]("offline", False)):
+                self.u.check(manual=True, inline=True)
+                self.assertEqual(self.u.action_label(), "")
+            self.window.settings.set_value(update_checker.KEY_UPDATE_CACHED_VERSION, "0.1.9")
+            self.u._startup_checked = False
+            self.u.check()
+            self.assertEqual(self.u.state, "available")
+            for invalid in (b"x" * len(BODY), b"truncated"):
+                self.window.settings.set_value(update_checker.KEY_UPDATE_CACHED_VERSION, release.version)
+                self.u.cache_path.write_bytes(invalid)
+                self.u._startup_checked = False
+                self.u.check()
+                self.wait_until_idle()
+                self.assertEqual(self.u.state, "available")
+
+    def test_download_progress_is_shared_and_manual_install_can_wait(self):
+        release = parse(metadata())
+        from zipmerge.ui.settings_info import UpdatesPage
+        page = UpdatesPage(self.u, self.window.settings)
+        self.addCleanup(page.deleteLater)
+        with patch.object(self.u, "_get") as fetch:
+            self.u.release = release
+            self.u._transition("available", "")
+            page.action.click()
+            consume, finish = fetch.call_args.args[-2:]
+            consume(BODY[:len(BODY)//2])
+            self.assertIn("50%", page.action.text())
+            self.u.activate()
+            self.u.check(manual=True)
+            fetch.assert_called_once()
+            consume(BODY[len(BODY)//2:])
+            finish("", False)
+            self.assertEqual(self.u.state, "verifying")
+            self.u.state_changed.connect(lambda: self.click("稍后安装") if self.u.state == "ready" else None)
+            self.wait_until_idle()
+            self.assertEqual(page.action.text(), "重启更新")
+            self.assertTrue(self.u.cache_path.is_file())
+
+    def test_only_allow_install_with_verified_handle_and_closed_window(self):
+        self.u.release = parse(metadata())
+        path = self.u.cache_path
+        path.parent.mkdir(parents=True)
+        path.write_bytes(BODY)
+        self.u._transition("ready", "")
+        locked = []
+        def confirmed():
+            self.u.launch_installer()
+            if os.name == "nt":
+                try:
+                    with path.open("r+b"):
+                        pass
+                except PermissionError:
+                    locked.append(True)
+            self.u.shutdown()
+            self.u.launch_installer()
+        self.u.install_verified.connect(confirmed)
+        with patch.object(update_checker.QDesktopServices, "openUrl", return_value=True) as launch:
+            self.u.verify_for_install()
+            self.wait_until_idle()
+            self.u.launch_installer()
+            launch.assert_called_once_with(QUrl.fromLocalFile(str(path)))
+        if os.name == "nt":
+            self.assertEqual(locked, [True])
+        path.write_bytes(b"unlocked")
+
     def test_transfer_integrity_and_cancel(self):
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
-                self.send_response(200)
+                self.send_response(server.status)
+                if server.status == 302:
+                    self.send_header("Location", "/redirected")
                 self.end_headers()
                 try:
-                    self.wfile.write(BODY)
+                    self.wfile.write(server.payload)
                 except OSError:
                     pass
 
@@ -226,33 +483,33 @@ class UpdateUITests(unittest.TestCase):
                 return super().get(local)
 
         self.u.network = LoopbackNetwork(self.u)
-        path = self.root / "updates/ZipMerge-Setup.exe"
+        path = self.u.cache_path
         with (patch.object(QStandardPaths, "writableLocation", return_value=str(self.root)),
               patch.object(update_checker.QDesktopServices, "openUrl", return_value=True) as launch,
               patch.object(self.u, "_error") as error):
-            for case in ("ok", "wrong_digest", "truncated", "oversize", "cancel"):
+            for case in ("ok", "wrong_digest", "truncated", "oversize", "redirect", "missing", "forbidden", "limited", "cancel"):
                 with self.subTest(case=case):
-                    info = metadata()
-                    if case == "wrong_digest":
-                        info["assets"][0]["digest"] = "sha256:" + "0"*64
-                    if case in ("truncated", "oversize"):
-                        info["assets"][0]["size"] += 1 if case == "truncated" else -1
+                    server.payload = {"wrong_digest": b"x"*len(BODY), "truncated": BODY[:-1],
+                                      "oversize": BODY+b"x"}.get(case, BODY)
+                    server.status = {"redirect": 302, "missing": 404, "forbidden": 403, "limited": 429}.get(case, 200)
                     if case != "ok":
                         path.write_bytes(b"keep")
-                    self.u._download(parse(info))
+                    self.u.release = parse(metadata())
+                    self.u._download(self.u.release)
                     if case == "cancel":
-                        self.window.findChildren(QProgressDialog)[-1].canceled.emit()
-                    if self.u.reply is not None:
-                        loop = QEventLoop()
-                        self.u.reply.finished.connect(loop.quit)
-                        timer = QTimer(loop)
-                        timer.timeout.connect(loop.quit)
-                        timer.start(3000)
-                        loop.exec()
-                    self.assertIsNone(self.u.reply)
+                        self.u.cancel_download()
+                    self.wait_until_idle()
+                    self.assertIsNone(self.u._cancel_request)
+                    self.assertEqual(self.u.network.findChildren(QNetworkReply), [])
                     self.assertEqual(path.read_bytes(), BODY if case == "ok" else b"keep")
-                    self.assertEqual(launch.call_count, int(case == "ok"))
-                    self.assertEqual(error.call_count, int(case not in ("ok", "cancel")))
+                    if case == "ok" and os.name == "nt":
+                        self.assertIn(b"ZoneId=3", Path(str(path)+":Zone.Identifier").read_bytes())
+                    messages = {"redirect": "重定向", "missing": "未找到安装包", "forbidden": "拒绝访问", "limited": "频繁"}
+                    if case in messages:
+                        self.assertIn(messages[case], self.u.status)
+                    launch.assert_not_called()
+                    error.assert_not_called()
+                    self.assertEqual(self.u.state, {"ok": "ready", "cancel": "available"}.get(case, "failed"))
                     self.assertEqual(list(path.parent.iterdir()), [path])
                     launch.reset_mock()
                     error.reset_mock()

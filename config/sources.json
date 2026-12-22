@@ -32,7 +32,7 @@
     {
       "name": "Inter-Regular",
       "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/fonts/Inter-Regular.ttf",
-      "kind": "file",
+      "kind": "vendored",
       "dest": "assets/fonts/Inter-Regular.ttf",
       "license": "SIL Open Font License 1.1",
       "sha256": "40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82"
@@ -40,7 +40,7 @@
     {
       "name": "Inter-Medium",
       "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/fonts/Inter-Medium.ttf",
-      "kind": "file",
+      "kind": "vendored",
       "dest": "assets/fonts/Inter-Medium.ttf",
       "license": "SIL Open Font License 1.1",
       "sha256": "97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872"
@@ -48,7 +48,7 @@
     {
       "name": "Inter-SemiBold",
       "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/fonts/Inter-SemiBold.ttf",
-      "kind": "file",
+      "kind": "vendored",
       "dest": "assets/fonts/Inter-SemiBold.ttf",
       "license": "SIL Open Font License 1.1",
       "sha256": "78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3"
@@ -56,7 +56,7 @@
     {
       "name": "Inter-Bold",
       "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/fonts/Inter-Bold.ttf",
-      "kind": "file",
+      "kind": "vendored",
       "dest": "assets/fonts/Inter-Bold.ttf",
       "license": "SIL Open Font License 1.1",
       "sha256": "288316099b1e0a47a4716d159098005eef7c0066921f34e3200393dbdb01947f"
@@ -64,7 +64,7 @@
     {
       "name": "NotoSansSC",
       "url": "https://raw.githubusercontent.com/Meidios/FrameNote/1cc15349352d4c0783b5f4264c87a3cdbcb9110a/src/FrameNote/ui/fonts/NotoSansSC.ttf",
-      "kind": "file",
+      "kind": "vendored",
       "dest": "assets/fonts/NotoSansSC.ttf",
       "license": "SIL Open Font License 1.1",
       "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da"

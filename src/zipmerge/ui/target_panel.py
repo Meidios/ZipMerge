@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, QModelIndex, QPoint, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -62,7 +62,10 @@ class TargetTreeView(DirectorySelectionTree):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if self._auto_name_width and self.model() is not None:
-            self.setColumnWidth(0, round(self.viewport().width() * 0.68))
+            width = self.viewport().width()
+            preferred = min(round(width * 0.8), COMFORTABLE.control_height * 10)
+            name_width = max(round(width * 0.68), preferred)
+            self.setColumnWidth(0, min(name_width, max(0, width - self.header().minimumSectionSize())))
             self._auto_name_width = True
 
     def drawRow(self, painter, option, index):
@@ -86,6 +89,7 @@ class TargetPanel(QWidget):
     #: 请求预览面板播放 / 暂停当前音频（空格快捷键）
     playback_toggle_requested = Signal()
     cleanup_result = Signal(str)
+    actions_changed = Signal()
 
     def __init__(self, session: MergeSession, parent=None) -> None:
         super().__init__(parent)
@@ -97,11 +101,7 @@ class TargetPanel(QWidget):
         self._clipboard: list[TargetNode] = []
         self._clipboard_cut = False
         self._copy_marker = None
-        #: 模型 reset 前记录、reset 后还原的视图状态（展开 / 选中 / 当前项）
-        self._expanded_uids: list[int] = []
-        self._selected_uids: list[int] = []
-        self._current_uid: int | None = None
-
+        self._selected_nodes = []
         self.model = TargetTreeModel(session, self)
         self.model.conflict_resolver = self._ask_file_conflicts
         self.model.rename_rejected.connect(self._on_rename_rejected)
@@ -140,10 +140,11 @@ class TargetPanel(QWidget):
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.view.customContextMenuRequested.connect(self._on_context_menu)
         self.view.setColumnWidth(0, 320)
+        self.view.setColumnWidth(1, self.view.header().minimumSectionSize())
         self.view.header().setStretchLastSection(True)
         self.view.doubleClicked.connect(self._on_double_clicked)
 
-        self._empty_hint = EmptyState("folder_open", tr("把源包里的文件拖到这里，开始整理目标结构"))
+        self._empty_hint = EmptyState("folder_open", tr("添加压缩包后，内容会自动导入目标结构"))
 
         layout = QVBoxLayout(self)
         inset = COMFORTABLE.space_md
@@ -204,9 +205,11 @@ class TargetPanel(QWidget):
         self._shortcut_delete.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self._shortcut_delete.activated.connect(self.delete_selected)
         self._shortcut_play = QShortcut(QKeySequence(Qt.Key.Key_Space), self)
+        self._shortcut_play.setAutoRepeat(False)
         self._shortcut_play.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self._shortcut_play.activated.connect(self.playback_toggle_requested.emit)
 
+        self._on_selection_changed()
         self.refresh()
 
     # ---- 对外 -------------------------------------------------------
@@ -266,18 +269,45 @@ class TargetPanel(QWidget):
             conflict_resolver=self._ask_file_conflicts,
         )
 
+    def can_rename(self):
+        selection = self.view.selectionModel().selection()
+        return (len(selection) == 1 and selection[0].height() == 1
+                and self.view.selectionModel().isSelected(self.view.currentIndex()))
+
+    def can_locate(self):
+        node = self.current_node()
+        return (node is not None and self.view.selectionModel().isSelected(self.view.currentIndex())
+                and self.session.source_of(node) is not None)
+
+    def can_flatten(self):
+        node = self.current_node()
+        return (node is not None and node.is_dir and bool(node.children)
+                and self.view.selectionModel().isSelected(self.view.currentIndex()))
+
     def rename_current(self) -> None:
         index = self.view.currentIndex()
-        if index.isValid() and len(self.selected_nodes()) == 1:
+        if self.can_rename():
             self.view.edit(index.siblingAtColumn(0))
 
     def _on_selection_changed(self) -> None:
-        self.batch_action.setEnabled(self.view.selectionModel().hasSelection())
-        # Restoring a selection after a model reset can emit one signal per row.
+        selection = self.view.selectionModel()
+        # Keep object identities before edits can invalidate a contiguous Qt selection range.
+        self._selected_nodes = [
+            node for span in selection.selection() if span.left() == 0
+            for node in self.model.node(span.parent()).children[span.top():span.bottom() + 1]
+        ]
+        self.batch_action.setEnabled(selection.hasSelection())
+        self._shortcut_delete.setEnabled(selection.hasSelection())
+        self._shortcut_rename.setEnabled(self.can_rename())
+        self.actions_changed.emit()
+        # Coalesce consecutive range edits before calculating the de-duplicated count.
         self._selection_stats_timer.start(0)
 
     def _update_selection_stats(self) -> None:
-        count = len(top_level_nodes(self.selected_nodes()))
+        nodes = self._selected_nodes
+        count = len(nodes)
+        roots = len(top_level_nodes(nodes))
+        self._selection_stats.setToolTip(tr("复制、移动或删除时合并父子项，共 {0} 项", roots) if roots != count else "")
         self._selection_stats.setText(tr("已选 {0} 项", count))
 
     def batch_rename_selected(self) -> None:
@@ -294,12 +324,16 @@ class TargetPanel(QWidget):
             self.session.delete(nodes)
 
     def copy_selected(self) -> None:
-        root = build_target_drag_root(self.selected_nodes())
+        nodes = self.selected_nodes()
+        if not nodes:
+            return
+        root = build_target_drag_root(nodes)
         marker = self._drag_export.copy_to_clipboard(root)
         if marker is not None:
             self._clipboard = list(root.children)
             self._clipboard_cut = False
             self._copy_marker = marker
+            self.actions_changed.emit()
 
     def clean_macos_metadata(self) -> None:
         count = self.session.clean_macos_metadata()
@@ -311,6 +345,7 @@ class TargetPanel(QWidget):
         if nodes:
             self._clipboard = top_level_nodes(nodes)
             self._clipboard_cut = True
+            self.actions_changed.emit()
 
     def paste(self) -> None:
         if not self._can_paste():
@@ -325,6 +360,7 @@ class TargetPanel(QWidget):
             ):
                 self._clipboard = []
                 self._clipboard_cut = False
+                self.actions_changed.emit()
         else:
             self.session.paste(
                 self._clipboard,
@@ -334,8 +370,12 @@ class TargetPanel(QWidget):
             )
 
     def _can_paste(self) -> bool:
-        if not self._clipboard or self._clipboard_cut:
-            return bool(self._clipboard)
+        if not self._clipboard:
+            return False
+        if self._clipboard_cut:
+            dest = self._folder_target()
+            return all(self.session.is_attached(n) and n is not dest and not n.is_ancestor_of(dest)
+                       for n in self._clipboard)
         mime = QApplication.clipboard().mimeData()
         return mime is not None and bytes(mime.data(CLIPBOARD_MARKER)) == self._copy_marker
 
@@ -393,6 +433,8 @@ class TargetPanel(QWidget):
         return current.parent or self.session.root
 
     def _on_current_changed(self, current: QModelIndex, _previous: QModelIndex) -> None:
+        self._shortcut_rename.setEnabled(self.can_rename())
+        self.actions_changed.emit()
         self.current_node_changed.emit(self.model.node(current) if current.isValid() else None)
 
     def _start_drag(self, supported_actions) -> None:
@@ -494,7 +536,6 @@ class TargetPanel(QWidget):
         node = self._pointed_node(point)
         nodes = self.selected_nodes()
         has_selection = bool(nodes)
-        is_dir = node is not None and node.is_dir
         can_open = node is not None and (
             not node.is_dir or bool(node.source and node.source.disk_path)
         )
@@ -503,18 +544,18 @@ class TargetPanel(QWidget):
         actions: list[tuple[str, str, object, bool]] = [
             (tr("打开"), "open", lambda _checked=False, n=node: self.open_node(n), can_open),
             ("", "", None, False),
-            (tr("新建文件夹"), "folder_add", self.new_folder, node is None or is_dir),
-            (tr("重命名"), "rename", self.rename_current, bool(nodes) and len(nodes) == 1),
+            (tr("新建文件夹"), "folder_add", self.new_folder, True),
+            (tr("重命名"), "rename", self.rename_current, self.can_rename()),
             (tr("删除"), "delete", self.delete_selected, has_selection),
             ("", "", None, False),
             (tr("剪切"), "cut", self.cut_selected, has_selection),
             (tr("复制"), "copy", self.copy_selected, has_selection),
-            (tr("粘贴"), "clipboard_paste", self.paste, self._can_paste() and (node is None or is_dir)),
+            (tr("粘贴"), "clipboard_paste", self.paste, self._can_paste()),
             ("", "", None, False),
-            (tr("摊平到当前目录"), "arrow_expand", lambda: self.flatten_current(0), is_dir),
-            (tr("摊平到指定层数…"), "arrow_expand", self.prompt_flatten_depth, is_dir),
+            (tr("摊平到当前目录"), "arrow_expand", lambda: self.flatten_current(0), self.can_flatten()),
+            (tr("摊平到指定层数…"), "arrow_expand", self.prompt_flatten_depth, self.can_flatten()),
             ("", "", None, False),
-            (tr("在源包中定位"), "search", self.locate_current, node is not None),
+            (tr("在源包中定位"), "search", self.locate_current, self.can_locate()),
         ]
         for label, icon_name, slot, enabled in actions:
             if not label:
@@ -530,57 +571,54 @@ class TargetPanel(QWidget):
         menu.exec(self.view.viewport().mapToGlobal(point))
 
     def _snapshot_view_state(self) -> None:
-        """模型 reset 前记录展开 / 选中 / 当前项，供 reset 后还原。"""
-        self._expanded_uids = self._expanded_uids_from(QModelIndex())
-        self._selected_uids = [
-            self.model.node(index).uid
-            for index in self.view.selectionModel().selectedRows(0)
-        ]
-        current = self.view.currentIndex()
-        self._current_uid = self.model.node(current).uid if current.isValid() else None
+        # Nodes retain their identity across model resets, even after a move.
+        self._expanded = []
+
+        def collect(parent):
+            for row, child in enumerate(parent.children):
+                if child.children and self.view.isExpanded(self.model.createIndex(row, 0, child)):
+                    self._expanded.append(child)
+                    collect(child)
+
+        collect(self.session.root)
+        self._selected = set(self._selected_nodes)
+        self._current = self.current_node()
 
     def _restore_view_state(self) -> None:
-        """模型 reset 后按 uid 还原展开集与选中集；已删除的节点自动跳过。"""
-        root = self.session.root
+        """Restore contiguous groups in one selection change, without per-row tree searches."""
+        for node in self._expanded:
+            if self.session.is_attached(node):
+                self.view.expand(self.model.index_for_node(node))
         selection = self.view.selectionModel()
-        for uid in self._expanded_uids:
-            node = root.find_by_uid(uid)
-            if node is None:
+        ranges = QItemSelection()
+        parents = {node.parent for node in self._selected if node.parent is not None}
+        for parent in parents:
+            if not self.session.is_attached(parent):
                 continue
-            index = self.model.index_for_node(node)
-            if index.isValid():
-                self.view.expand(index)
-        rows = QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows
-        for uid in self._selected_uids:
-            node = root.find_by_uid(uid)
-            if node is None:
-                continue
-            index = self.model.index_for_node(node)
-            if index.isValid():
-                selection.select(index, rows)
-        if self._current_uid is not None:
-            node = root.find_by_uid(self._current_uid)
-            if node is not None:
-                index = self.model.index_for_node(node)
-                if index.isValid():
-                    selection.setCurrentIndex(
-                        index, QItemSelectionModel.SelectionFlag.NoUpdate
-                    )
-
-    def _expanded_uids_from(self, parent: QModelIndex) -> list[int]:
-        uids: list[int] = []
-        for row in range(self.model.rowCount(parent)):
-            index = self.model.index(row, 0, parent)
-            if self.view.isExpanded(index):
-                uids.append(self.model.node(index).uid)
-                uids.extend(self._expanded_uids_from(index))
-        return uids
+            start = None
+            for row, node in enumerate(parent.children):
+                if node in self._selected:
+                    if start is None:
+                        start = row
+                    if row + 1 < len(parent.children) and parent.children[row + 1] in self._selected:
+                        continue
+                    ranges.select(self.model.createIndex(start, 0, parent.children[start]),
+                                  self.model.createIndex(row, self.model.columnCount() - 1, node))
+                    start = None
+        if ranges:
+            selection.select(ranges, QItemSelectionModel.SelectionFlag.Select)
+        if self._current is not None and self.session.is_attached(self._current):
+            selection.setCurrentIndex(self.model.index_for_node(self._current),
+                                      QItemSelectionModel.SelectionFlag.NoUpdate)
+        self._selected.clear()
+        self._expanded.clear()
+        self._current = None
 
     def _update_stats(self) -> None:
         self._stats.setWordWrap(False)
         self.cleanup_action.setEnabled(bool(self.session.root.children))
-        files = self.session.root.total_file_count()
-        dirs = sum(1 for node in self.session.root.walk(include_self=False) if node.is_dir)
+        summary = self.session.root.summary()
+        files, dirs = summary.files, summary.dirs
         if not self.session.root.children:
             self._stats.setText("")
         else:
