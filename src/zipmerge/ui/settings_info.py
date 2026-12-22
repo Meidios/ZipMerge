@@ -7,16 +7,16 @@ from pathlib import Path
 from PySide6.QtCore import QIODevice, QSaveFile, QSize, QStandardPaths, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy,
+    QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy,
     QVBoxLayout, QWidget,
 )
 
 from .. import __version__
-from ..core.updates import HOMEPAGE, RELEASES
+from ..core.updates import HOMEPAGE
 from ..i18n import tr
 from ..util.delivery_log import delivery_log
 from ..util.paths import asset_path
-from ..util.settings import KEY_UPDATE_AUTO
+from ..util.settings import KEY_UPDATE_AUTO, KEY_UPDATE_SOURCE
 from .design.icons import glyph, github_icon
 from .design.tokens import COMFORTABLE as M
 from .design.widgets import ParagraphLabel, WrappingRow
@@ -99,22 +99,29 @@ class UpdatesPage(QScrollArea):
         top = card(layout, tr("软件更新"), "arrow_sync")
         self.check = QPushButton(tr("检查更新"))
         top.addLayout(WrappingRow.widgets(ParagraphLabel(tr("当前版本 {0}", __version__), variant="body"), self.check))
-        self.source = QPushButton("GitHub Releases")
-        self.source.setProperty("variant", "textLink")
-        self.source.setToolTip(RELEASES)
+        self.source = QComboBox()
+        self.source.addItem(tr("自动选择"), "auto")
+        self.source.addItem(tr("腾讯云"), "cos")
+        self.source.addItem("GitHub", "github")
+        self.source.setCurrentIndex(max(0, self.source.findData(settings.value(KEY_UPDATE_SOURCE, "auto"))))
+        self.source.setAccessibleName(tr("更新来源"))
+        self.source.setEnabled(checker.policy is not None)
         top.addLayout(WrappingRow.widgets(ParagraphLabel(tr("更新来源")), self.source))
+        top.addWidget(ParagraphLabel(tr("Meidios 签名更新 · Windows x64 · 正式版")))
         self.status = ParagraphLabel()
         top.addWidget(self.status)
-        self.check.clicked.connect(lambda: checker.check(manual=True, inline=True))
-        self.source.clicked.connect(self.open_source)
+        self.check.clicked.connect(lambda: checker.check(manual=True, inline=True, source=self.source.currentData()))
         checker.status_changed.connect(self.set_status)
-        checker.busy_changed.connect(self.set_busy)
+        self.action = QPushButton()
+        self.action.clicked.connect(self._activate)
+        top.addWidget(self.action)
+        checker.state_changed.connect(self._refresh_action)
         self.set_status(checker.status)
-        self.set_busy(checker.reply is not None)
-        auto = card(layout, tr("自动检查"))
-        self.auto = QCheckBox(tr("启动时检查"))
+        self._refresh_action()
+        self.auto = QCheckBox(tr("启动时检查（保存后生效）"))
         self.auto.setChecked(settings.value(KEY_UPDATE_AUTO, True, bool))
-        auto.addWidget(self.auto)
+        self.auto.setEnabled(checker.policy is not None)
+        top.addWidget(self.auto)
         history = card(layout, tr("更新记录"), variant="historyTitle")
         self.history = ReleaseHistory()
         self.history.notes.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
@@ -124,14 +131,23 @@ class UpdatesPage(QScrollArea):
         self.history.notes.document().documentLayout().documentSizeChanged.connect(self.fit_notes)
         self.history.versions.currentIndexChanged.connect(lambda: self.verticalScrollBar().setValue(0))
 
-    def open_source(self):
-        if not QDesktopServices.openUrl(QUrl(RELEASES)):
-            self.set_status(tr("无法打开 GitHub 发布页，请检查默认浏览器。"))
+    def _activate(self):
+        if self.checker.downloading:
+            self.checker.cancel_download()
+        else:
+            self.checker.activate(manual=True)
 
-    def set_busy(self, busy):
-        self.check.setEnabled(not busy)
-        label = tr("正在下载…") if self.checker.downloading else tr("正在检查…")
-        self.check.setText(label if busy else tr("检查更新"))
+    def _refresh_action(self):
+        checker = self.checker
+        self.check.setEnabled(checker.policy is not None and not checker.busy)
+        self.check.setText(tr("正在检查…") if checker.state == "checking" else tr("检查更新"))
+        self.action.setVisible(bool(checker.action_label()) and checker.state != "verifying")
+        if checker.downloading:
+            self.action.setText(tr("取消下载") + " · " + checker.action_label())
+        elif checker.state == "available" and checker.release.installer:
+            self.action.setText(tr("立即下载"))
+        else:
+            self.action.setText(checker.action_label())
 
     def set_status(self, text):
         self.status.setText(text)

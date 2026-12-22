@@ -10,8 +10,10 @@ import ctypes
 import sys
 from typing import Callable
 
-from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPropertyAnimation, QTimer
-from PySide6.QtWidgets import QGraphicsOpacityEffect, QWidget
+from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPropertyAnimation, QTimer, Qt
+from PySide6.QtWidgets import QApplication, QGraphicsOpacityEffect, QWidget
+
+from .tokens import COMFORTABLE as M
 
 SPI_GETCLIENTAREAANIMATION = 0x1042
 
@@ -22,6 +24,10 @@ _enabled_cache: bool | None = None
 def animations_enabled() -> bool:
     """系统是否允许界面动效。"""
     global _enabled_cache
+    if QApplication.instance() is not None:
+        hints = QApplication.styleHints()
+        if hints.accessibility().contrastPreference() == Qt.ContrastPreference.HighContrast:
+            return False
     if _enabled_override is not None:
         return _enabled_override
     if _enabled_cache is not None:
@@ -91,9 +97,13 @@ def fade_in(widget: QWidget, duration_ms: int, *, on_finished: Callable[[], None
         return None
     effect = QGraphicsOpacityEffect(widget)
     widget.setGraphicsEffect(effect)
-    animation = animate(effect, b"opacity", 0.0, 1.0, duration_ms)
+    animation = animate(effect, b"opacity", 0.35, 1.0, duration_ms)
     if animation is not None:
-        animation.finished.connect(lambda: widget.setGraphicsEffect(None))
+        # Removing the effect synchronously would also destroy its animation.
+        def detach():
+            if widget.graphicsEffect() is effect:
+                widget.setGraphicsEffect(None)
+        animation.finished.connect(lambda: QTimer.singleShot(0, widget, detach))
     if on_finished is not None:
         QTimer.singleShot(duration_ms, on_finished)
     return animation
@@ -109,3 +119,42 @@ def animate_height(
 ) -> QPropertyAnimation | None:
     """面板展开 / 折叠用的高度动画。"""
     return animate(widget, b"maximumHeight", start, end, duration_ms, on_finished=on_finished)
+
+
+class _Outline(QWidget):
+    """Animate only a transparent outline, never the panel's media surface."""
+
+    def __init__(self, parent, role):
+        super().__init__(parent)
+        self.setObjectName(role)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setGeometry(parent.rect())
+        self.show()
+        self.raise_()
+
+
+def panel_transition(panel):
+    if not panel.isVisible() or not animations_enabled():
+        return
+
+    def show():
+        if not panel.isVisible() or not animations_enabled():
+            return
+        outline = _Outline(panel, "panelTransition")
+        effect = QGraphicsOpacityEffect(outline)
+        outline.setGraphicsEffect(effect)
+        animate(effect, b"opacity", 0.85, 0.0, M.duration_panel, on_finished=outline.deleteLater)
+
+    QTimer.singleShot(0, panel, show)
+
+
+def drop_feedback(widget, active):
+    previous = getattr(widget, "_drop_outline", None)
+    if active and previous is None:
+        widget._drop_outline = _Outline(widget, "dropOutline")
+        fade_in(widget._drop_outline, M.duration_drop)
+    elif not active and previous is not None:
+        previous.hide()
+        previous.deleteLater()
+        widget._drop_outline = None

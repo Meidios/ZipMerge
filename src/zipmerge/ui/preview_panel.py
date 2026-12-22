@@ -445,6 +445,7 @@ class PreviewPanel(QWidget):
 
         # 空格播放：焦点在本面板（含子控件）时生效，不抢文本输入控件的空格
         self._shortcut_space = QShortcut(QKeySequence(Qt.Key.Key_Space), self)
+        self._shortcut_space.setAutoRepeat(False)
         self._shortcut_space.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self._shortcut_space.activated.connect(self.toggle_playback)
 

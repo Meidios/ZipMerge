@@ -1,0 +1,32 @@
+{
+  "update": "4543533120000000C87C2BE9AC8ED005F1E2C717422FFE07ABF994A3A93147B50993AF15A928F08A5C08BDE651177916B1C0431706EDE3D0F31A9971614F521461FF6D5E88F822BE",
+  "license": "454353312000000070C014920184FC48634F5C524B86CF1E458F5F35FAAB8E89A57ECA144026A8B62B8C8701AD1A57DE186265490E644B50B0704AB57FE9B38C02C6170EFD27424C",
+  "releases": {
+    "0.1.9": "{\"channel\":\"stable\",\"file\":\"ZipMerge-Setup-0.1.9.exe\",\"platform\":\"windows-x64\",\"product\":\"zipmerge\",\"sha256\":\"784efc24a1beaf0949a8f99d8ba040e81942458597caaede249518216df1e9c6\",\"signature\":\"891cbd0e368d7488b395fa68b731aa456980aaab5fff8e34275307c56fd982078f749be496c1f25de562675c79fb88bcec12171554a7bad9f2f101de00e3489b\",\"size\":280000,\"version\":\"0.1.9\"}\n",
+    "0.1.10": "{\"channel\":\"stable\",\"file\":\"ZipMerge-Setup-0.1.10.exe\",\"platform\":\"windows-x64\",\"product\":\"zipmerge\",\"sha256\":\"784efc24a1beaf0949a8f99d8ba040e81942458597caaede249518216df1e9c6\",\"signature\":\"bf0475e9974d0972d2112264b8d902754f328bbf0e3b90995a84190b2db0cd3924082fef38f2048ba7b443eed14e6535abf9ca369bb3c8c28200c510e5714128\",\"size\":280000,\"version\":\"0.1.10\"}\n",
+    "0.1.11": "{\"changelog\":[\"## 简体中文\",\"修复预览。\",\"## English\",\"Preview fix.\"],\"channel\":\"stable\",\"file\":\"ZipMerge-Setup-0.1.11.exe\",\"platform\":\"windows-x64\",\"product\":\"zipmerge\",\"sha256\":\"784efc24a1beaf0949a8f99d8ba040e81942458597caaede249518216df1e9c6\",\"signature\":\"305d9c093b890c08eca7bc3c9fa8bdb659928534de185f817c8c7272a02f628cc0910c9e57c679f73b948056d41ac5dd8f967dc45bd6fefa440d4dc21efffcd3\",\"size\":280000,\"version\":\"0.1.11\"}\n",
+    "0.1.12": "{\"channel\":\"stable\",\"file\":\"ZipMerge-Setup-0.1.12.exe\",\"platform\":\"windows-x64\",\"product\":\"zipmerge\",\"sha256\":\"784efc24a1beaf0949a8f99d8ba040e81942458597caaede249518216df1e9c6\",\"signature\":\"140f5db9cf44d7e1a525ea278a1592b4f6922e982a9d2c55fb7d3a401e4b41e4df220f18d13bfdd7ac44be107e6ffcbbc8f9d1c447c5636a7a8befb744c52ce1\",\"size\":280000,\"version\":\"0.1.12\"}\n",
+    "0.1.14": "{\"channel\":\"stable\",\"file\":\"ZipMerge-Setup-0.1.14.exe\",\"platform\":\"windows-x64\",\"product\":\"zipmerge\",\"sha256\":\"784efc24a1beaf0949a8f99d8ba040e81942458597caaede249518216df1e9c6\",\"signature\":\"10aacc14b9490ce9bc0c84f23e5792090d55a49402cd7a50ba6e3c4c8a18673d625d71643e3c07ee5593b4fd47258860bd51ab038de3059419f5a8b255fc948d\",\"size\":280000,\"version\":\"0.1.14\"}\n",
+    "0.1.15": "{\"channel\":\"stable\",\"file\":\"ZipMerge-Setup-0.1.15.exe\",\"platform\":\"windows-x64\",\"product\":\"zipmerge\",\"sha256\":\"784efc24a1beaf0949a8f99d8ba040e81942458597caaede249518216df1e9c6\",\"signature\":\"d2ec473dc9f2b968aab0660e8e44807ac91283c6bbb2a92df64d11b00658947db229bb023c5334a576f229229fa47af3b1517b61ebbcd64b6f2270418bcc567d\",\"size\":280000,\"version\":\"0.1.15\"}\n",
+    "1.0.0": "{\"channel\":\"stable\",\"file\":\"ZipMerge-Setup-1.0.0.exe\",\"platform\":\"windows-x64\",\"product\":\"zipmerge\",\"sha256\":\"784efc24a1beaf0949a8f99d8ba040e81942458597caaede249518216df1e9c6\",\"signature\":\"e732f62943239a007dfd7982913f9f924d548cb099eed7dccbfead9f330f7ef69a3491447cf5af697afc71999b1305a97a54f2e3b635e524f89d0c035adf0302\",\"size\":280000,\"version\":\"1.0.0\"}\n",
+    "2.0.0": "{\"channel\":\"stable\",\"file\":\"ZipMerge-Setup-2.0.0.exe\",\"platform\":\"windows-x64\",\"product\":\"zipmerge\",\"sha256\":\"784efc24a1beaf0949a8f99d8ba040e81942458597caaede249518216df1e9c6\",\"signature\":\"340fb0be0ef391a58379513692da92a66ef9a1e2352059d848ffba6f0d5045a269f46611542ddc197c4da417113bbea6c9bf7beedc5879b5fe966b07fb8f8210\",\"size\":280000,\"version\":\"2.0.0\"}\n"
+  },
+  "reports": {
+    "0.1.10": "{\"channel\":\"stable\",\"downloaded\":false,\"file\":\"ZipMerge-Setup-0.1.10.exe\",\"phase\":\"current\",\"platform\":\"windows-x64\",\"product\":\"zipmerge\",\"protocol\":\"Meidios.UpdateProbe.v1\",\"running\":\"0.1.10\",\"sha256\":\"784efc24a1beaf0949a8f99d8ba040e81942458597caaede249518216df1e9c6\",\"size\":280000,\"version\":\"0.1.10\"}\n",
+    "0.1.11": "{\"channel\":\"stable\",\"downloaded\":true,\"file\":\"ZipMerge-Setup-0.1.11.exe\",\"phase\":\"available\",\"platform\":\"windows-x64\",\"product\":\"zipmerge\",\"protocol\":\"Meidios.UpdateProbe.v1\",\"running\":\"0.1.10\",\"sha256\":\"784efc24a1beaf0949a8f99d8ba040e81942458597caaede249518216df1e9c6\",\"size\":280000,\"version\":\"0.1.11\"}\n"
+  },
+  "grants": {
+    "paid": {
+      "payload": "{\"product\":\"zipmerge\",\"kind\":\"paid\",\"issuer\":\"meidios/zipmerge-v3\",\"version\":\"1.x\",\"device\":\"a7af18ad6eec8bffe94614fdcc9e2dc1a613df643932659e3b67fcbc7f93e0b4\",\"id\":\"10000000-0000-4000-8000-000000000001\",\"registration\":\"10000000-0000-4000-8000-000000000002\",\"subject\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"issued\":1800000000,\"seats\":3,\"until\":1800360000}",
+      "signature": "b718e427ecbfc5889ebad4c8a70035ecaed9ba45be8c360682756c648f36e3171a32611b48eb5b09a9b060f6c2f764cb2a1348c4056a01889efe72a0f0ff0f26"
+    },
+    "trial": {
+      "payload": "{\"product\":\"zipmerge\",\"kind\":\"trial\",\"issuer\":\"meidios/zipmerge-v3\",\"version\":\"1.x\",\"device\":\"a7af18ad6eec8bffe94614fdcc9e2dc1a613df643932659e3b67fcbc7f93e0b4\",\"id\":\"10000000-0000-4000-8000-000000000001\",\"registration\":\"10000000-0000-4000-8000-000000000002\",\"subject\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"issued\":1800000000,\"seats\":1,\"until\":1800072000,\"ends\":1800072000}",
+      "signature": "3acd601df65748ce9002298a3ca825c6282abe925c8107929517438db7fb7edd6b28f65c335ff0cb568d2455783e1808751a18470f06d288d33f3c8d082291d4"
+    },
+    "enterprise": {
+      "payload": "{\"product\":\"zipmerge\",\"kind\":\"enterprise\",\"issuer\":\"meidios/zipmerge-v3\",\"version\":\"1.x\",\"device\":\"a7af18ad6eec8bffe94614fdcc9e2dc1a613df643932659e3b67fcbc7f93e0b4\",\"id\":\"10000000-0000-4000-8000-000000000001\",\"registration\":\"10000000-0000-4000-8000-000000000002\",\"subject\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"issued\":1800000000,\"seats\":4,\"until\":1800172800,\"ends\":1800216000}",
+      "signature": "d1d2749b46804abc49e0661c5cdc974889155e216ac8b5350cf8e63e2c673cf3683347c18c4e95305fcecf7d24004ce86e5b09b281a12d9f21d81efa11e268f7"
+    }
+  }
+}

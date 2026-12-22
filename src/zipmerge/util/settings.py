@@ -9,9 +9,11 @@ from PySide6.QtCore import QSettings
 ORG = "ZipMerge"
 APP = "ZipMerge"
 
+KEY_UPDATE_SOURCE = "updates/source"
 KEY_UPDATE_AUTO = "updates/check_on_start"
 KEY_SHORTCUTS = "input/shortcuts"
 KEY_LANGUAGE = "appearance/language"
+KEY_UPDATE_CACHED_VERSION = "updates/cached_version"
 KEY_UPDATE_SKIPPED = "updates/skipped_version"
 KEY_LAST_RUN_VERSION = "updates/last_run_version"
 
@@ -19,6 +21,7 @@ KEY_LAST_RUN_VERSION = "updates/last_run_version"
 KEY_THEME_MODE = "appearance/theme_mode"
 KEY_ACCENT = "appearance/accent"
 KEY_DENSITY = "appearance/density"
+KEY_SETTINGS_SIZE = "appearance/settings_size"
 KEY_LAYOUT = "appearance/layout"
 KEY_LAYOUT_SIZES = "appearance/layout_sizes"
 # 主窗口几何与工作区面板显隐

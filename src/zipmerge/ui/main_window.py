@@ -16,9 +16,13 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QTextEdit,
     QMainWindow,
     QMenuBar,
     QMessageBox,
@@ -63,10 +67,11 @@ from .design import (
     register_fonts,
     ui_font,
 )
-from .export_bar import ExportBar
+from .export_bar import ExportBar, ExportDraft
 from .design.caption import CaptionRow, WindowsCaption
 from .design.icons import caption_icon, settings_icon
 from .design.menus import CaptionMenuBar
+from .design.motion import drop_feedback, fade_in, panel_transition
 from .export_runner import run_export_dialog
 from .drag_export import is_internal_drag
 from .preview_panel import PreviewPanel
@@ -74,6 +79,7 @@ from .preview_volume import PreviewVolume
 from .source_panel import SourcePanel
 from .target_panel import TargetPanel
 from .update_checker import UpdateChecker
+from .update_button import UpdateButton
 from .shortcuts import WorkspaceBindings
 
 #: 工作区布局：三栏并排 / 两栏 + 底部预览（PLAN 6.6）
@@ -127,7 +133,11 @@ class WorkspaceTab(QWidget):
         self.source_panel = SourcePanel(session, settings)
         self.target_panel = TargetPanel(session)
         self.preview_panel = PreviewPanel(session, settings, volume=volume)
-        self.export_bar = ExportBar(session, settings)
+        self.export_bar = ExportBar(session, ExportDraft(settings))
+        self._exported_revision = None
+        self._exported_draft = None
+        self.export_bar.draft_changed.connect(self._update_label)
+        self.source_panel.locate_target.connect(self._reveal_target)
 
         self._sizes = _parse_sizes(settings.value(KEY_LAYOUT_SIZES, ""))
         self._layout_mode = str(settings.value(KEY_LAYOUT, LAYOUT_COLUMNS) or LAYOUT_COLUMNS)
@@ -174,15 +184,19 @@ class WorkspaceTab(QWidget):
         self._layout_mode = mode
         self._settings.set_value(KEY_LAYOUT, mode)
         self._rebuild_splitter()
+        panel_transition(self.preview_panel)
 
     def set_panel_visible(self, which: str, visible: bool) -> None:
         widget = {"source": self.source_panel, "preview": self.preview_panel}.get(which)
-        if widget is None:
+        if widget is None or widget.isVisibleTo(self) == visible:
             return
         widget.setVisible(visible)
+        panel_transition(widget if visible else self.target_panel)
         if self._splitter is not None:
             if visible:
                 self._splitter.setSizes(self._sizes.get(self._layout_mode) or DEFAULT_SIZES[self._layout_mode])
+                if which == "source" and self._inner_splitter is not None:
+                    self._inner_splitter.setSizes(self._sizes.get("bottom_inner") or DEFAULT_SIZES["bottom_inner"])
             self._splitter.refresh()
         # A not-yet-shown tab can cache the bottom preview's height after it is
         # hidden. Recalculate before the window restores a saved client size.
@@ -264,6 +278,7 @@ class WorkspaceTab(QWidget):
     # ---- 内部：联动 -------------------------------------------------
     def _on_session_changed(self) -> None:
         self.refresh_views(invalidate_temporary=True)
+        self._update_label()
         self.changed.emit(self)
 
     def _locate_in_source(self, node) -> None:
@@ -272,8 +287,36 @@ class WorkspaceTab(QWidget):
             return
         self.source_panel.focus_entry(ref.source_id, ref.entry_path or "")
 
+    def _reveal_target(self, node):
+        panel = self.target_panel
+        panel.reload_now()
+        index = panel.model.index_for_node(node)
+        panel.view.setCurrentIndex(index)
+        panel.view.scrollTo(index)
+        panel.view.setFocus()
+
+    @property
+    def dirty(self):
+        return self.session.has_content and (
+            self._exported_revision is not self.session.undo.revision
+            or self._exported_draft != self.export_bar.draft_signature()
+        )
+
+    def _update_label(self):
+        tabs = self.window().centralWidget() if isinstance(self.window(), MainWindow) else None
+        if tabs is None:
+            return
+        index = tabs.indexOf(self)
+        if index >= 0:
+            name = self.session.name
+            tabs.setTabText(index, name + (" *" if self.dirty else ""))
+            tabs.setTabToolTip(index, name + "\n" + str(self.export_bar.target_path()))
+
     def _run_export(self, options) -> None:
-        run_export_dialog(self.window(), self.session, options)
+        revision, draft = self.session.undo.revision, self.export_bar.draft_signature()
+        if run_export_dialog(self.window(), self.session, options) is not None:
+            self._exported_revision, self._exported_draft = revision, draft
+            self._update_label()
 
     def _run_temporary_export(self) -> None:
         candidate: Path | None = None
@@ -330,6 +373,7 @@ class MainWindow(QMainWindow):
             "preview": self.settings.value(KEY_PREVIEW_PANEL_VISIBLE, True, type=bool),
         }
 
+        self._session_number = 0
         self._tabs = QTabWidget(self)
         self._tabs.setObjectName("sessions")
         self._tabs.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -351,13 +395,18 @@ class MainWindow(QMainWindow):
         self._session_status.addWidget(self._status_label)
         self._session_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self._session_status.messageChanged.connect(self._size_session_status)
+        self._session_status.messageChanged.connect(self._show_task_status)
 
+        self._source_focus = False
+        self._text_focus = False
         self._build_actions()
         self.shortcuts = WorkspaceBindings(self)
         self._menu_bar = CaptionMenuBar(self.theme, self)
         self._build_menus()
         self._build_caption()
         self._build_toolbar()
+        QApplication.instance().focusChanged.connect(self._focus_changed)
+        QApplication.clipboard().dataChanged.connect(self._sync_edit_actions)
 
         self._tabs.tabCloseRequested.connect(self._close_tab)
         self._tabs.currentChanged.connect(self._on_tab_changed)
@@ -395,6 +444,7 @@ class MainWindow(QMainWindow):
             return
         if event.mimeData().hasUrls():
             event.acceptProposedAction()
+            drop_feedback(self._tabs, True)
             return
         super().dragEnterEvent(event)
 
@@ -407,7 +457,12 @@ class MainWindow(QMainWindow):
             return
         super().dragMoveEvent(event)
 
+    def dragLeaveEvent(self, event):  # noqa: N802
+        drop_feedback(self._tabs, False)
+        super().dragLeaveEvent(event)
+
     def dropEvent(self, event) -> None:  # noqa: N802 - Qt 命名
+        drop_feedback(self._tabs, False)
         if is_internal_drag(event.mimeData()):
             event.ignore()
             return
@@ -423,7 +478,8 @@ class MainWindow(QMainWindow):
         event.acceptProposedAction()
 
     def new_tab(self) -> WorkspaceTab:
-        name = tr("会话 {0}", self._tabs.count() + 1)
+        self._session_number += 1
+        name = tr("会话 {0}", self._session_number)
         session = MergeSession(name=name, temp_root=self._temp_root)
         tab = WorkspaceTab(session, self.settings, self, volume=self._preview_volume)
         self.shortcuts.apply_tab(tab)
@@ -432,9 +488,12 @@ class MainWindow(QMainWindow):
         tab.set_palette(self.theme.palette())
         tab.source_panel.bind_extract_action(self.act_extract)
         tab.source_panel.selection_changed.connect(self._sync_actions)
+        tab.target_panel.actions_changed.connect(self._sync_edit_actions)
         tab.target_panel.cleanup_result.connect(lambda message: self.statusBar().showMessage(message, 5000))
         tab.changed.connect(self._on_tab_changed)
         index = self._tabs.addTab(tab, name)
+        tab._update_label()
+        tab.export_bar.templates_changed.connect(self._sync_templates)
         close = self._tabs.tabBar().tabButton(index, QTabBar.ButtonPosition.RightSide)
         if close is not None:
             close.setMinimumWidth(COMFORTABLE.session_close_width)
@@ -443,14 +502,57 @@ class MainWindow(QMainWindow):
         self._sync_actions()
         return tab
 
+    def _workspaces(self):
+        return [self._tabs.widget(i) for i in range(self._tabs.count())]
+
+    def active_session_dirs(self):
+        return {tab.session.temp_dir for tab in self._workspaces()}
+
+    def _sync_templates(self):
+        sender = self.sender()
+        for tab in self._workspaces():
+            if tab.export_bar is not sender:
+                tab.export_bar.refresh_library()
+
+    def _close_choice(self, pending):
+        box = QMessageBox(QMessageBox.Icon.Warning, tr("尚未导出"),
+                          tr("以下会话有未导出的修改。关闭前导出吗？"), parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setInformativeText("\n".join(tab.session.name for tab in pending))
+        box.setDetailedText("\n".join(str(tab.export_bar.target_path()) for tab in pending))
+        export = box.addButton(tr("导出"), QMessageBox.ButtonRole.AcceptRole)
+        discard = box.addButton(tr("放弃修改"), QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(tr("取消"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is export:
+            return "export"
+        return "discard" if box.clickedButton() is discard else "cancel"
+
+    def _confirm_close(self, tabs):
+        pending = [tab for tab in tabs if tab.dirty]
+        if not pending:
+            return True
+        choice = self._close_choice(pending)
+        if choice != "export":
+            return choice == "discard"
+        for tab in pending:
+            self._tabs.setCurrentWidget(tab)
+            tab.export_bar.request_export()
+            if tab.dirty:
+                return False
+        return not any(tab.dirty for tab in tabs)
+
     def _close_tab(self, index: int) -> None:
         tab = self._tabs.widget(index)
-        if tab is None:
+        if tab is None or not self._confirm_close([tab]):
             return
-        self._tabs.removeTab(index)
+        self._tabs.removeTab(self._tabs.indexOf(tab))
         if isinstance(tab, WorkspaceTab):
             tab.session.on_change = None
             tab.session.on_undo_change = None
+            tab.export_bar.stop_estimate()
             tab.preview_panel.shutdown()
             tab.session.clear_temporary_archives()
             if self._clean_on_close():
@@ -469,6 +571,9 @@ class MainWindow(QMainWindow):
         )
 
     def _on_tab_changed(self, *_args) -> None:
+        if self.sender() is self._tabs:
+            self._source_focus = self._text_focus = False
+            self._focus_changed(None, QApplication.focusWidget())
         self._sync_actions()
 
     def _apply_panel_visibility(self, tab: WorkspaceTab) -> None:
@@ -510,7 +615,7 @@ class MainWindow(QMainWindow):
         self.act_copy = QAction(tr("复制"), self)
         self.act_copy.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
         self.act_copy.triggered.connect(lambda: self._with_tab(
-            lambda t: t.source_panel.copy_selected() if t.source_panel.view.hasFocus() else t.target_panel.copy_selected()))
+            lambda t: t.source_panel.copy_selected() if self._source_focus else t.target_panel.copy_selected()))
 
         self.act_paste = QAction(tr("粘贴"), self)
         self.act_paste.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
@@ -613,6 +718,7 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.act_quit)
 
         edit_menu = self._add_caption_menu(tr("编辑(&E)"))
+        edit_menu.aboutToShow.connect(self._sync_edit_actions)
         edit_menu.addAction(self.act_undo)
         edit_menu.addAction(self.act_redo)
         edit_menu.addSeparator()
@@ -641,6 +747,11 @@ class MainWindow(QMainWindow):
 
         help_menu = self._add_caption_menu(tr("帮助(&H)"))
         self.updates = UpdateChecker(self)
+        self._install_snapshot = None
+        self._closing_for_update = False
+        self.updates.install_requested.connect(self._request_install)
+        self.updates.install_verified.connect(self._finish_install)
+        self.updates.state_changed.connect(self._update_state_changed)
         help_menu.addAction(tr("使用说明"), lambda: self._open_settings("guide"))
         help_menu.addAction(tr("快捷键"), lambda: self._open_settings("shortcuts"))
         help_menu.addAction(tr("问题反馈"), lambda: self._open_settings("feedback"))
@@ -704,6 +815,8 @@ class MainWindow(QMainWindow):
             self._history_buttons.append(button)
         self._caption_controls.addStretch()
 
+        self.update_button = UpdateButton(self.updates, self.theme)
+        self._caption_controls.addWidget(self.update_button, 0, Qt.AlignmentFlag.AlignVCenter)
         self.settings_button = QToolButton()
         self.settings_button.setObjectName("titleSettings")
         self.settings_button.setDefaultAction(self.act_settings)
@@ -714,13 +827,17 @@ class MainWindow(QMainWindow):
         self.settings_button.setFixedSize(m.caption_button_width, m.caption_button_height)
         self._caption_controls.addWidget(self.settings_button, 0, Qt.AlignmentFlag.AlignTop)
         self.setMenuWidget(row)
-        self._caption = WindowsCaption.attach(self, row, (bar, *self._history_buttons, self.settings_button))
+        self._caption = WindowsCaption.attach(self, row, (bar, *self._history_buttons, self.update_button, self.settings_button))
         if self._caption is not None:
             self._caption_controls.setContentsMargins(0, 0, 3 * m.caption_button_width, 0)
 
     def statusBar(self) -> QStatusBar:  # noqa: N802 - Qt API
         """Expose the same status API with or without a tab strip."""
         return self._session_status
+
+    def _show_task_status(self, message):
+        if message and self._session_status.isVisible() and not self._session_status.graphicsEffect():
+            fade_in(self._session_status, COMFORTABLE.duration_toast)
 
     def _size_session_status(self, *_args) -> None:
         text = self._session_status.currentMessage() or self._status_label.text()
@@ -820,16 +937,45 @@ class MainWindow(QMainWindow):
             if isinstance(tab, WorkspaceTab):
                 tab.set_panel_visible(which, visible)
 
+    def _focus_changed(self, old, current):
+        tab = self.current_tab()
+        if tab is None or current is None or not tab.isAncestorOf(current):
+            return
+        self._text_focus = isinstance(current, (QLineEdit, QTextEdit, QPlainTextEdit))
+        self._source_focus = current is tab.source_panel.view or tab.source_panel.isAncestorOf(current)
+        self._sync_edit_actions()
+
+    def _sync_edit_actions(self):
+        tab = self.current_tab()
+        if tab is None:
+            return
+        target = tab.target_panel
+        source = self._source_focus
+        editing_tree = not source and not self._text_focus
+        selected = editing_tree and target.view.selectionModel().hasSelection()
+        directory = editing_tree and target.can_flatten()
+        self.act_copy.setEnabled(tab.source_panel.view.selectionModel().hasSelection() if source else selected)
+        self.act_cut.setEnabled(selected)
+        self.act_delete.setEnabled(selected)
+        self.act_rename.setEnabled(editing_tree and target.can_rename())
+        self.act_paste.setEnabled(editing_tree and target._can_paste())
+        self.act_flatten.setEnabled(directory)
+        self.act_flatten_depth.setEnabled(directory)
+        self.act_locate.setEnabled(editing_tree and target.can_locate())
+
     def _sync_actions(self) -> None:
         tab = self.current_tab()
         has_tab = tab is not None
         for action in (
-            self.act_add, self.act_export, self.act_close_tab, self.act_cut, self.act_copy,
+            self.act_add, self.act_close_tab, self.act_cut, self.act_copy,
             self.act_paste, self.act_delete, self.act_rename, self.act_new_folder,
             self.act_flatten, self.act_flatten_depth, self.act_locate,
         ):
             action.setEnabled(has_tab)
+        self.act_export.setEnabled(has_tab and tab.session.has_content)
+        self._highlight_add(has_tab and not tab.session.sources and not tab.session.has_content)
         if has_tab:
+            self._sync_edit_actions()
             undo = tab.session.undo
             self.act_extract.setEnabled(bool(tab.source_panel.selected_extraction_selections()))
             self.act_undo.setEnabled(undo.can_undo)
@@ -843,14 +989,20 @@ class MainWindow(QMainWindow):
             self.act_redo.setEnabled(False)
             self._status_label.setText("")
 
+    def _highlight_add(self, highlight: bool, *, force=False):
+        button = self._toolbar.widgetForAction(self.act_add)
+        if not force and button.property("emptySession") == highlight:
+            return
+        button.setProperty("emptySession", highlight)
+        button.style().unpolish(button)
+        button.style().polish(button)
+        palette = self.theme.palette()
+        color = palette.on_accent if highlight else palette.text_secondary
+        self.act_add.setIcon(design_icon("folder_open", self.theme.metrics().icon_md, color))
+
     def _update_status(self, tab: WorkspaceTab) -> None:
         self._place_session_status()
-        session = tab.session
-        files = session.root.total_file_count()
-        dirs = sum(1 for node in session.root.walk(include_self=False) if node.is_dir)
-        self._status_label.setText(
-            tr("{0} 个源包 · {1} 个文件夹 · {2} 个文件", len(session.sources), dirs, files)
-        )
+        self._status_label.setText(tr("{0} 个源包", len(tab.session.sources)))
         self._size_session_status()
 
     # ---- 主题与窗口 -------------------------------------------------
@@ -884,8 +1036,8 @@ class MainWindow(QMainWindow):
             tab = self._tabs.widget(index)
             if isinstance(tab, WorkspaceTab):
                 tab.set_palette(palette)
+        self._highlight_add(bool(self._toolbar.widgetForAction(self.act_add).property("emptySession")), force=True)
         for action, name in (
-            (self.act_add, "folder_open"),
             (self.act_extract, "arrow_download"),
             (self.act_export, "export"),
             (self.act_new_tab, "add"),
@@ -966,8 +1118,7 @@ class MainWindow(QMainWindow):
             tab = self._tabs.widget(index)
             if isinstance(tab, WorkspaceTab):
                 tab.set_layout(layout)
-                # 设置页可能改了输出目录 / 格式 / 级别 / 命名模板，已打开的导出栏必须重读
-                tab.export_bar.reload_settings()
+                # Export defaults apply to newly opened sessions only.
                 tab.preview_panel.reload_settings(self.settings)
                 tab.refresh_views()
         if layout in self._layout_actions:
@@ -1005,7 +1156,46 @@ class MainWindow(QMainWindow):
         super().showEvent(event)
         self._apply_window_effects()
 
+    def _session_snapshot(self):
+        return [(tab, tab.session.undo.revision, tab.export_bar.draft_signature()) for tab in self._workspaces()]
+
+    def _request_install(self):
+        modal = QApplication.activeModalWidget()
+        if modal is not None:
+            if not modal.property("settingsDialog"):
+                return
+            answer = QMessageBox.question(modal, tr("重启更新"), tr("安装将关闭程序，未保存的设置会丢失。继续吗？"),
+                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                          QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        if self._confirm_close(self._workspaces()):
+            self._install_snapshot = (self._session_snapshot(), modal)
+            self.updates.verify_for_install()
+
+    def _update_state_changed(self):
+        if self._install_snapshot is not None and self.updates.state == "failed":
+            self._install_snapshot = None
+            self.statusBar().showMessage(self.updates.status, 8000)
+
+    def _finish_install(self):
+        # A user or Explorer can still edit a session during the disk check.
+        snapshot, self._install_snapshot = self._install_snapshot, None
+        modal = QApplication.activeModalWidget()
+        if snapshot != (self._session_snapshot(), modal):
+            self.statusBar().showMessage(tr("工作区已变化，请重新确认更新。"), 8000)
+            return
+        if modal:
+            modal.reject()
+        self._closing_for_update = True
+        if self.close():
+            self.updates.launch_installer()
+        self._closing_for_update = False
+
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 命名
+        if not self._closing_for_update and not self._confirm_close(self._workspaces()):
+            event.ignore()
+            return
         self.updates.shutdown()
         self._save_window_layout()
         for index in range(self._tabs.count()):
@@ -1013,6 +1203,7 @@ class MainWindow(QMainWindow):
             if isinstance(tab, WorkspaceTab):
                 tab.session.on_change = None
                 tab.session.on_undo_change = None
+                tab.export_bar.stop_estimate()
                 tab.preview_panel.shutdown()
                 tab.session.clear_temporary_archives()
                 if self._clean_on_close():

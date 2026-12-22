@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from zipmerge.i18n import tr
-from ..util.paths import app_root, archive_suffixes, asset_path, is_frozen, normalize_suffix
+from ..util.paths import app_root, archive_suffixes, asset_path, bundled_shell_dll, is_frozen, normalize_suffix
 from ..util.paths import set_extra_archive_suffixes
 from ..util.settings import (
     KEY_INTEGRATION_ADD_TO_SESSION,
@@ -443,9 +443,8 @@ class ShellIntegration:
         self.settings.sync()
         return True
 
-    def _install_compress_menu(self, dll: Path, written: list[str]) -> None:
-        dynamic = dll.is_file()
-        if dynamic:
+    def _install_compress_menu(self, dll: Path | None, written: list[str]) -> None:
+        if dll is not None:
             cls = pack_class_key(self.prefix)
             self._write(cls, "Application", str(self._executable), written)
             self._write(cls, "PackCommand", self.command("--compress-here"), written)
@@ -455,15 +454,16 @@ class ShellIntegration:
             self._write(cls + r"\InprocServer32", "ThreadingModel", "Apartment", written)
         key = compress_here_key(self.prefix)
         self._write(key, "Icon", self._icon(), written)
-        self._write(key, "MultiSelectModel", "Player" if dynamic else "Single", written)
-        if dynamic:
+        self._write(key, "MultiSelectModel", "Player" if dll is not None else "Single", written)
+        if dll is not None:
             self._write(key, "", tr(MENU_COMPRESS_HERE), written)
             self._write(key, "NeverDefault", "", written)
             registry.delete_value(self.root, key, "MUIVerb")
             registry.delete_tree(self.root, command_key(key))
             self._write(key, "ExplorerCommandHandler", PACK_CLSID, written)
         else:
-            # A source checkout can run before the optional native build.
+            # Source builds may lack the DLL. Never register an invalid packaged DLL.
+            registry.delete_tree(self.root, pack_class_key(self.prefix))
             registry.delete_value(self.root, key, "ExplorerCommandHandler")
             self._write(key, "MUIVerb", tr(MENU_COMPRESS_HERE), written)
             self._write(command_key(key), "", self.command("--compress-here", '"%1"'), written)
@@ -481,16 +481,20 @@ class ShellIntegration:
         written: list[str],
     ) -> None:
         """同步右键菜单；文件型菜单覆盖受支持格式，与关联勾选集合解耦。"""
-        dll = app_root() / ("shell" if is_frozen() else "build/shell") / "ZipMergeShell-v3.dll"
+        if is_frozen():
+            dll = bundled_shell_dll(app_root())
+        else:
+            native = app_root() / "build/shell/ZipMergeShell-v3.dll"
+            dll = native if native.is_file() else None
         self._install_compress_menu(dll, written)
         shared = pack_class_key(self.prefix)
-        if extract_here and dll.is_file():
+        if extract_here and dll is not None:
             self._write(shared, "ArchiveSuffixes", "|".join(extensions), written)
             self._write(shared, "ExtractCommand", self.command("--shell-extract"), written)
         for mode, verb, clsid, title in EXTRACT_COMMANDS:
             key = selection_menu_key(verb, self.prefix)
             cls = pack_class_key(self.prefix, clsid)
-            if extract_here and dll.is_file():
+            if extract_here and dll is not None:
                 self._write(shared, mode, tr(title), written)
                 self._write(cls + r"\InprocServer32", "", str(dll), written)
                 self._write(cls + r"\InprocServer32", "ThreadingModel", "Apartment", written)

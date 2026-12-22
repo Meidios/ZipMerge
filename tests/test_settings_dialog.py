@@ -85,6 +85,23 @@ class SettingsDialogTests(unittest.TestCase):
         combo.setCurrentIndex(combo.findData(data))
 
     # ---- 结构 -------------------------------------------------------
+    def test_small_dialog_pages_fit_and_cancel_remembers_only_size(self):
+        from PySide6.QtWidgets import QScrollArea
+        dialog = self._dialog()
+        dialog.resize(580, 390)
+        dialog.show()
+        for name, index in dialog._page_rows.items():
+            dialog._navigation.setCurrentRow(index)
+            QApplication.processEvents()
+            page = dialog._pages.currentWidget()
+            if isinstance(page, QScrollArea):
+                self.assertEqual(page.horizontalScrollBar().maximum(), 0, name)
+        dialog._clean_check.toggle()
+        dialog.reject()
+        reopened = self._dialog()
+        self.assertEqual(reopened.size(), dialog.size())
+        self.assertNotEqual(reopened._clean_check.isChecked(), dialog._clean_check.isChecked())
+
     def test_sidebar_matches_framenote_row_geometry(self) -> None:
         dialog = self._dialog()
         dialog.show()
@@ -181,6 +198,16 @@ class SettingsDialogTests(unittest.TestCase):
         reopened.shortcut_page.reset()
         self.assertEqual(reopened.shortcut_page.bindings["export"], ("Ctrl+E",))
         self.assertIn("Ctrl+E", reopened.guide_page.hints[-1][0].text())
+
+    def test_update_source_is_staged_and_saved(self):
+        from zipmerge.util.settings import KEY_UPDATE_SOURCE
+        dialog = self._dialog()
+        combo = dialog.updates_page.source
+        self.assertEqual(combo.currentData(), "auto")
+        combo.setCurrentIndex(combo.findData("github"))
+        self.assertFalse(self.settings.contains(KEY_UPDATE_SOURCE))
+        dialog.apply()
+        self.assertEqual(self._dialog().updates_page.source.currentData(), "github")
 
     def test_feedback_and_home_open_the_correct_destinations(self):
         from zipmerge.core.updates import HOMEPAGE
@@ -375,18 +402,38 @@ class SettingsDialogTests(unittest.TestCase):
         self.assertFalse(dialog._open_with_check.isChecked())
 
     # ---- 临时目录 ---------------------------------------------------
-    def test_temp_page_reports_usage_and_clears(self) -> None:
-        (self.tmp / "session-a").mkdir()
-        (self.tmp / "session-a" / "blob.bin").write_bytes(b"x" * 4096)
+    def test_clear_failure_is_reported_and_session_is_retained(self):
+        from zipmerge.util.tempdir import create_session_dir
+        old = create_session_dir(self.tmp)
         dialog = self._dialog()
-
-        self.assertIn("4.0 KB", dialog._usage_label.text())
-        with mock.patch.object(
-            sd.QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes
-        ):
+        with mock.patch.object(sd.QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+             mock.patch("zipmerge.util.tempdir.shutil.rmtree", side_effect=PermissionError), \
+             mock.patch.object(sd.QMessageBox, "warning") as warning:
             dialog._clear_temp()
+        self.assertIn("1 个会话目录未清理", warning.call_args.args[2])
+        self.assertTrue(old.is_dir())
 
-        self.assertEqual(list(self.tmp.iterdir()), [])
+    def test_temp_page_reports_usage_and_clears(self) -> None:
+        from zipmerge.util.tempdir import create_session_dir, session_root
+        old = create_session_dir(self.tmp)
+        (old / "blob.bin").write_bytes(b"x" * 4096)
+        foreign = session_root(self.tmp) / "session-a"
+        foreign.mkdir()
+        keep = foreign / "素材.wav"
+        keep.write_bytes(b"original")
+        dialog = self._dialog()
+        self.assertIn("4.0 KB", dialog._usage_label.text())
+        with mock.patch.object(sd.QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as ask:
+            with mock.patch.object(sd.QFileDialog, "getExistingDirectory", return_value=str(foreign)):
+                dialog._prompt_temp_root()
+            dialog._clear_temp()
+            ask.assert_not_called()
+            self.assertFalse(dialog._clear_button.isEnabled())
+            dialog._temp_edit.setText(str(self.tmp))
+            dialog._clear_temp()
+            self.assertIn(str(session_root(self.tmp)), ask.call_args.args[2])
+        self.assertEqual(keep.read_bytes(), b"original")
+        self.assertFalse(old.exists())
         self.assertIn("0 B", dialog._usage_label.text())
 
 

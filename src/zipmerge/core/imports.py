@@ -79,6 +79,7 @@ def build_entry_subtree(
                     source_id=source_id,
                     archive_path=archive_path,
                     entry_path=archive_entry_path,
+                    archive_size=entry.size if not entry_is_dir else 0,
                 ),
             )
             parent.add(node)

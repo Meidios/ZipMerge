@@ -112,6 +112,7 @@ class Palette:
     canvas: str
     hover: str
     pressed: str
+    divider: str
     border_subtle: str
     border_strong: str
     text_primary: str
@@ -270,6 +271,7 @@ def palette_for(mode: str, accent: str | None = DEFAULT_ACCENT) -> Palette:
             canvas="#EEF2F6",
             hover="#EBEFF4",
             pressed="#E2E7ED",
+            divider="#CAD1DA",
             border_subtle="#AEB7C2",
             border_strong="#929EAB",
             text_primary="#1C232A",
@@ -304,6 +306,7 @@ def palette_for(mode: str, accent: str | None = DEFAULT_ACCENT) -> Palette:
         canvas="#18181A",
         hover="#2A2B2E",
         pressed="#18181A",
+        divider="#34373C",
         border_subtle="#34373C",
         border_strong="#44484E",
         text_primary="#ECEEF1",

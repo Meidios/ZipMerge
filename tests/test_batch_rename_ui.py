@@ -31,6 +31,7 @@ class BatchRenameUITests(unittest.TestCase):
         self.window = MainWindow(settings=settings)
         self.addCleanup(self.window.deleteLater)
         self.addCleanup(self.window.close)
+        self.addCleanup(setattr, self.window, "_close_choice", lambda pending: "discard")
         self.session = self.window.current_tab().session
         self.panel = self.window.current_tab().target_panel
         # Offscreen QtTest can leave its synthetic Ctrl modifier active after a
@@ -138,6 +139,7 @@ class BatchRenameUITests(unittest.TestCase):
         self.assertTrue(d.model.names[first].endswith("_01.wav"))
         self.assertTrue(d.model.names[last].endswith("_02.wav"))
         self.assertNotIn(excluded, d.model.names)
+        self.assertIn("已排除 1 项", d.summary.text())
         d.kind.setCurrentIndex(2)
         d.info.setCurrentIndex(1)
         self.assertTrue(d.model.names[first].endswith("脚步素材.wav"))

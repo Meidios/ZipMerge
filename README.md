@@ -45,7 +45,7 @@ ZipMerge 是面向 Windows 的多压缩包合并与整理工具。把多个压�
 | 平台 | Windows 10 / 11，x64；主要在 Windows 11 验证 |
 | 界面语言 | 默认跟随系统；可在「设置 → 常规」选择简体中文、繁體中文或 English，重启后生效 |
 | 实现 | Python 3.13、PySide6 / Qt Widgets、Pillow、独立 7-Zip 引擎 |
-| 当前版本 | [0.1.26 正式版](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.26) |
+| 当前版本 | [0.1.27 正式版](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.27) |
 
 RAR 仅作只读输入，不支持生成 RAR；加密 RAR、多卷 RAR及恢复记录尚未专项验证。音视频格式能否播放取决于 Qt Multimedia 随附的 FFmpeg 后端及素材编码，不能保证所有编码均可预览。
 
@@ -53,7 +53,7 @@ RAR 仅作只读输入，不支持生成 RAR；加密 RAR、多卷 RAR及恢复�
 
 从 [GitHub Releases](https://github.com/Meidios/ZipMerge/releases) 下载 Windows x64 安装包；同页提供校验和、完整第三方许可与对应源码资料包。软件自有源码采用 MIT，安装包中第三方组件仍保留各自许可。
 
-在「设置 → 更新」可检查正式版、查看更新记录，或关闭启动时的后台检查。发现新版时可下载安装、跳过该版本或打开 GitHub 发布页面。下载完成后会校验安装包，再打开安装向导。请先导出需要保留的会话内容。
+ZipMerge 免费开源，无需登录。打开「设置 → 更新」可阅读离线记录，选择自动、腾讯云或 GitHub。自动模式比较两端已验签的版本，下载后复核安装包长度与 SHA-256。请先导出需要保留的会话，再选择重启更新。首个双源签名版本尚未发布，现有版本可从上方 GitHub Releases 手动下载。
 
 安装版面向当前用户，不要求管理员权限。系统集成通过程序设置管理；Windows 11 的经典右键项位于“显示更多选项”。设为默认打开程序需要你在 Windows 系统设置中确认，ZipMerge 不会静默抢占已有默认程序。
 

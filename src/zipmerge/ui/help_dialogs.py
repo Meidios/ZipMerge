@@ -154,18 +154,17 @@ class UpdateOffer(InfoDialog):
         self.body.addWidget(_label(tr("ZipMerge {0} 已发布，当前版本为 {1}。", release.version, current), "subtitle"))
         self.body.addWidget(_label(tr("本次更新")))
         self.notes = NotesView()
-        self.notes.show_notes(release.notes)
+        self.notes.setPlainText(localized_notes(release.notes, current_language()) or tr("此版本没有提供更新说明。"))
+        self.notes._set_leading()
         self.body.addWidget(self.notes, 1)
-        self.body.addWidget(_label(tr("更新将下载安装包，校验后打开安装向导。安装前请先导出需要保留的会话内容。")
-                                   if release.installer else tr("此版本没有可校验的安装包，可以前往发布页面查看。"), "secondary"))
+        self.body.addWidget(_label(tr("下载期间可继续工作。安装包校验通过后，可选择立即安装或稍后安装。"), "secondary"))
         self.choice = "later"
-        for key, label in (("update", tr("下载并更新")), ("skip", tr("跳过此版本")),
-                           ("page", tr("打开 GitHub Release")), ("later", tr("稍后"))):
+        for key, label in (("update", tr("立即下载")), ("skip", tr("跳过此版本")),
+                           ("later", tr("暂不下载"))):
             button = self.buttons.addButton(label, QDialogButtonBox.ButtonRole.ActionRole)
             button.clicked.connect(lambda checked=False, k=key: self._choose(k))
             if key == "update":
                 button.setProperty("variant", "primary")
-                button.setEnabled(release.installer is not None)
             button.setAutoDefault(False)
             if key == "later":
                 button.setDefault(True)

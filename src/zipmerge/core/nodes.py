@@ -42,6 +42,15 @@ class SourceRef:
     archive_path: str | None = None  # 源包在磁盘上的路径
     entry_path: str | None = None  # 包内路径（反斜杠）
     disk_path: str | None = None  # 磁盘路径（散文件或文件夹）
+    archive_size: int = 0
+
+
+@dataclass(frozen=True)
+class TreeSummary:
+    files: int
+    dirs: int
+    archive_bytes: int
+    disk: tuple[SourceRef, ...]
 
 
 @dataclass(eq=False)
@@ -56,11 +65,42 @@ class TargetNode:
     uid: int = field(default_factory=next_uid)
     parent: TargetNode | None = field(default=None, repr=False, compare=False)
 
+    _summary: TreeSummary | None = field(default=None, init=False, repr=False)
+
+    def _invalidate_summary(self):
+        current = self
+        while current is not None and current._summary is not None:
+            current._summary = None
+            current = current.parent
+
+    def summary(self) -> TreeSummary:
+        """Counts exclude this directory. Cache immutable data, never live disk sizes."""
+        if self._summary is None:
+            files = dirs = size = 0
+            disk = []
+            for child in self.children:
+                ref = child.source
+                if ref and ref.disk_path:
+                    disk.append(ref)
+                if child.is_dir:
+                    nested = child.summary()
+                    files += nested.files
+                    dirs += 1 + nested.dirs
+                    size += nested.archive_bytes
+                    disk.extend(nested.disk)
+                else:
+                    files += 1
+                    if ref:
+                        size += ref.archive_size
+            self._summary = TreeSummary(files, dirs, size, tuple(disk))
+        return self._summary
+
     # ---- 树结构操作 -------------------------------------------------
 
     def add(self, node: TargetNode, index: int | None = None) -> None:
         if index is None or index < 0 or index > len(self.children):
             index = len(self.children)
+        self._invalidate_summary()
         self.children.insert(index, node)
         node.parent = self
 
@@ -75,6 +115,7 @@ class TargetNode:
             self.children.remove(node)
         except ValueError:
             return
+        self._invalidate_summary()
         node.parent = None
 
     def index_of(self, node: TargetNode) -> int:

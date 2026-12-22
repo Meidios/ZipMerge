@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import json
+import os
+from threading import Event
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPoint, QSignalBlocker, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, QEvent, QPoint, QSignalBlocker, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QFontMetrics, QPalette, QStandardItemModel
 from PySide6.QtWidgets import (
     QComboBox,
@@ -33,13 +35,13 @@ from PySide6.QtWidgets import (
 
 from zipmerge.i18n import tr
 from .design.widgets import WrappingRow
+from ..core.nodes import NodeKind
 from ..core import (
     DEFAULT_TEMPLATE,
     TEMPLATE_FIELDS,
     ExportOptions,
     MergeSession,
     NamingFields,
-    estimate_export_summary,
     render_filename,
     suggest_content_tag,
 )
@@ -62,6 +64,7 @@ from ..util.settings import (
 )
 from . import fmt
 from .design import icon as design_icon
+from .design.motion import fade_in
 from .design.icons import settings_icon
 from .design.tokens import COMFORTABLE, Palette, palette_for
 from .output_path import OutputPathField
@@ -95,6 +98,7 @@ class _ExportOptionCombo(QComboBox):
     def __init__(self, caption: str) -> None:
         super().__init__()
         self.setAccessibleName(caption)
+        self.setToolTip(caption)
         self._caption = caption + " ·"
 
     def _caption_font(self):
@@ -228,11 +232,80 @@ class _VersionItems(QStandardItemModel):
         return super().data(index, role)
 
 
+class _EstimateResult(QObject):
+    ready = Signal(object, int, object)
+
+
+class _DiskEstimate(QRunnable):
+    """Worker receives immutable disk references only, never widgets or live tree nodes."""
+
+    def __init__(self, refs, cancelled):
+        super().__init__()
+        self.refs = refs
+        self.cancelled = cancelled
+        self.result = _EstimateResult()
+
+    def run(self):
+        count = size = 0
+        for ref in self.refs:
+            if self.cancelled.is_set():
+                return
+            path = Path(ref.disk_path)
+            if ref.kind is NodeKind.DISK_FILE:
+                try:
+                    size += path.stat().st_size
+                except OSError:
+                    pass
+                continue
+            for base, _, files in os.walk(path):
+                if self.cancelled.is_set():
+                    return
+                for name in files:
+                    if self.cancelled.is_set():
+                        return
+                    child = Path(base) / name
+                    try:
+                        if not child.is_symlink():
+                            size += child.stat().st_size
+                            count += 1
+                    except OSError:
+                        continue
+        self.result.ready.emit(self.cancelled, count, size)
+
+
+class ExportDraft:
+    """Isolate workspace edits. Only explicit template library updates are shared."""
+
+    def __init__(self, defaults):
+        self.defaults = defaults
+        self.values = {key: defaults.value(key) for key in (
+            KEY_OUTPUT_DIR, KEY_OUTPUT_DIR_AUTO, KEY_OUTPUT_FORMAT, KEY_OUTPUT_LEVEL,
+            KEY_NAMING_PROJECT, KEY_NAMING_REQUIREMENT, KEY_NAMING_CONTENT, KEY_NAMING_TEMPLATE,
+            KEY_NAMING_DATE_MODE, KEY_NAMING_VERSION, KEY_NAMING_VERSION_MODE, KEY_ACTIVE_TEMPLATE,
+        )}
+
+    def value(self, key, default=None, type=None):
+        if key == KEY_TEMPLATES:
+            return self.defaults.value(key, default)
+        value = self.values.get(key)
+        if value is None:
+            return default
+        return type(value) if type else value
+
+    def set_value(self, key, value):
+        if key == KEY_TEMPLATES:
+            self.defaults.set_value(key, value)
+        else:
+            self.values[key] = value
+
+
 class ExportBar(QWidget):
     """底部导出栏。"""
 
     #: 参数为 :class:`~zipmerge.core.ExportOptions`
     export_requested = Signal(object)
+    draft_changed = Signal()
+    templates_changed = Signal()
     temporary_export_requested = Signal()
 
     def __init__(self, session: MergeSession, settings: Settings, parent=None) -> None:
@@ -246,9 +319,15 @@ class ExportBar(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         self._palette: Palette = palette_for("dark")
         self._temporary_card = TemporaryArchiveCard()
+        self._scan_cancel = Event()
+        self._scan_timer = QTimer(self)
+        self._scan_timer.setSingleShot(True)
+        self._scan_timer.timeout.connect(self._scan_disk)
+        self._estimating = False
         self._estimated_size = 0
         self._estimated_file_count = 0
         self._output_password = ""
+        self._encryption_revision = 0
 
         self._template = str(settings.value(KEY_NAMING_TEMPLATE, DEFAULT_TEMPLATE) or DEFAULT_TEMPLATE)
         self._content_edited = False
@@ -368,8 +447,12 @@ class ExportBar(QWidget):
 
         fields = QHBoxLayout()
         fields.setContentsMargins(0, 0, 0, 0)
-        fields.setSpacing(COMFORTABLE.space_tight)
+        fields.setSpacing(COMFORTABLE.space_xs)
         for edit in (self._project_edit, self._requirement_edit, self._content_edit):
+            label = QLabel(edit.accessibleName())
+            label.setProperty("variant", "caption")
+            label.setBuddy(edit)
+            fields.addWidget(label)
             fields.addWidget(edit, 1)
         date_field = QHBoxLayout()
         date_field.setSpacing(0)
@@ -419,6 +502,7 @@ class ExportBar(QWidget):
         layout.addLayout(form)
 
         self._dir_edit.textChanged.connect(self._update_path_text)
+        self._dir_edit.textChanged.connect(self.draft_changed)
         self.set_palette(self._palette)
         self._refresh_template_combo()
         self._update_template_combo_width()
@@ -428,6 +512,7 @@ class ExportBar(QWidget):
     def set_palette(self, palette: Palette) -> None:
         self._palette = palette
         self._temporary_card.set_palette(palette)
+        self._path_field.set_palette(palette)
         self._update_date_icon()
         self._browse_button.setIcon(design_icon("folder_open", 16, palette.text_secondary))
         self._template_button.setIcon(settings_icon(palette.text_secondary))
@@ -495,8 +580,15 @@ class ExportBar(QWidget):
     def set_temporary_archive(self, path: str | Path) -> None:
         self._temporary_card.set_archive(path, password=self._output_password or None)
         self._temporary_button.setText(tr("重新生成临时包"))
+        if self.isVisible():
+            fade_in(self._temporary_card, COMFORTABLE.duration_panel)
+
+    def draft_signature(self):
+        return (self.target_path(), self._format_combo.currentData(),
+                self._level_combo.currentData(), self._encryption_revision)
 
     def mark_temporary_archive_stale(self) -> None:
+        self.draft_changed.emit()
         self._temporary_card.mark_stale()
 
     def clear_temporary_archive(self) -> None:
@@ -511,10 +603,34 @@ class ExportBar(QWidget):
             suggestion = suggest_content_tag(self.session.source_names)
             if suggestion:
                 self._content_edit.setText(suggestion)
-        self._estimated_file_count, _dirs, self._estimated_size = estimate_export_summary(
-            self.session.root, self.session.sources
-        )
+        self.stop_estimate()
+        summary = self.session.root.summary()
+        self._export_button.setEnabled(self.session.has_content)
+        self._temporary_button.setEnabled(self.session.has_content)
+        self._estimated_file_count = summary.files
+        self._estimated_size = summary.archive_bytes
+        self._estimating = bool(summary.disk)
+        if self._estimating:
+            self._scan_timer.start(120)
         self._apply_auto_output_dir()
+        self._update_preview()
+
+    def stop_estimate(self):
+        self._scan_timer.stop()
+        self._scan_cancel.set()
+
+    def _scan_disk(self):
+        self._scan_cancel = Event()
+        task = _DiskEstimate(self.session.root.summary().disk, self._scan_cancel)
+        task.result.ready.connect(self._disk_estimated, Qt.ConnectionType.QueuedConnection)
+        QThreadPool.globalInstance().start(task)
+
+    def _disk_estimated(self, token, count, size):
+        if token is not self._scan_cancel or token.is_set():
+            return
+        self._estimated_file_count += count
+        self._estimated_size += size
+        self._estimating = False
         self._update_preview()
 
     def reload_settings(self) -> None:
@@ -600,6 +716,7 @@ class ExportBar(QWidget):
         finally:
             self._applying_template = False
         self._update_preview()
+        self.draft_changed.emit()
         return True
 
     def save_template(self, name: str) -> bool:
@@ -762,6 +879,15 @@ class ExportBar(QWidget):
             KEY_TEMPLATES, json.dumps(self._templates, ensure_ascii=False)
         )
 
+        self.templates_changed.emit()
+
+    def refresh_library(self):
+        self._templates = self._load_templates()
+        active = self._template_combo.currentData()
+        if active and self.current_template_entry(active) not in self._templates:
+            self._settings.set_value(KEY_ACTIVE_TEMPLATE, "")
+        self._refresh_template_combo()
+
     def _refresh_template_combo(self) -> None:
         active = str(self._settings.value(KEY_ACTIVE_TEMPLATE, "") or "")
         self._applying_template = True
@@ -806,6 +932,7 @@ class ExportBar(QWidget):
                 combo.setCompleter(None)
                 combo.lineEdit().setPlaceholderText(tr("自定义版本"))
                 combo.lineEdit().setAccessibleName(tr("自定义版本"))
+                combo.lineEdit().setToolTip(tr("自定义版本"))
                 combo.setEditText(self._version_items.custom_text)
 
     def _on_version_selected(self) -> None:
@@ -836,6 +963,8 @@ class ExportBar(QWidget):
         enabled = self._date_toggle.isChecked()
         self._date_toggle.setText(tr("含日期") if enabled else tr("无日期"))
         self._date_toggle.setToolTip(tr("从文件名中移除今日日期") if enabled else tr("在文件名中加入今日日期"))
+        self._date_edit.setToolTip(self._date_toggle.text())
+        self._date_button.setAccessibleName(self._date_toggle.toolTip())
         self._date_toggle.setIcon(design_icon(
             "calendar_checkmark" if enabled else "calendar_cancel", self._date_button.iconSize().width(),
             self._palette.accent if enabled else self._palette.text_secondary))
@@ -855,9 +984,11 @@ class ExportBar(QWidget):
                 self.mark_temporary_archive_stale()
                 self._update_preview()
 
-    def _field(self, key: str, placeholder: str, default: str = "") -> QLineEdit:
+    def _field(self, key: str, caption: str, default: str = "") -> QLineEdit:
         edit = QLineEdit(str(self._settings.value(key, default) or default))
-        edit.setPlaceholderText(placeholder)
+        edit.setMinimumWidth(COMFORTABLE.control_height + COMFORTABLE.space_sm)
+        edit.setToolTip(caption)
+        edit.setAccessibleName(caption)
         edit.setClearButtonEnabled(True)
         edit.textChanged.connect(lambda _text, k=key, e=edit: self._settings.set_value(k, e.text()))
         return edit
@@ -946,6 +1077,8 @@ class ExportBar(QWidget):
             if confirm != password:
                 QMessageBox.warning(self, tr("密码不一致"), tr("两次输入的输出密码不一致。"))
                 return
+        if password != self._output_password:
+            self._encryption_revision += 1
         self._output_password = password
         self._password_button.setText(tr("已加密") if password else tr("密码…"))
         self._password_button.setToolTip(
@@ -963,6 +1096,9 @@ class ExportBar(QWidget):
         pieces = [
             tr("{0} · 约 {1}", fmt.count_label(self._estimated_file_count, tr("个文件")), fmt.human_size(self._estimated_size))
         ]
+        if self._estimating:
+            pieces = [tr("正在统计文件…")]
+        self._path_field.set_estimate(pieces[0] if self.session.has_content else "")
         exists = target.exists()
         if exists:
             pieces.append(tr("已存在同名文件，导出时会要求确认"))

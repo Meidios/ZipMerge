@@ -6,6 +6,7 @@ r"""系统集成单元测试：注册表键生成与撤销（PLAN 12.1）。
 
 from __future__ import annotations
 
+import hashlib
 import unittest
 import json
 import uuid
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest import mock
 
 from zipmerge.platform import registry
 from zipmerge.platform import shell_integration as si
@@ -82,6 +84,26 @@ class KeyPathTests(unittest.TestCase):
         self.assertEqual(si._clean_extensions(["ZIP", ".7z", "zip", "bad!!", "", ".bz2"]),
                          [".7z", ".bz2", ".zip"])
 
+    def test_frozen_shell_requires_exact_digest_without_legacy_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            internal = Path(tmp)
+            folder = internal / "shell"
+            folder.mkdir()
+            (folder / "ZipMergeShell-v3.dll").write_bytes(b"legacy")
+            manifest = folder / "ZipMergeShell.sha256"
+            self.assertIsNone(si.bundled_shell_dll(internal))
+            for malformed in (b"../other", b"\xff", b"f" * 63, b"g" * 64):
+                manifest.write_bytes(malformed)
+                self.assertIsNone(si.bundled_shell_dll(internal))
+            digest = hashlib.sha256(b"current").hexdigest()
+            manifest.write_text(digest + "\n", encoding="ascii")
+            self.assertIsNone(si.bundled_shell_dll(internal))
+            dll = folder / f"ZipMergeShell-{digest}.dll"
+            dll.write_bytes(b"damaged")
+            self.assertIsNone(si.bundled_shell_dll(internal))
+            dll.write_bytes(b"current")
+            self.assertEqual(si.bundled_shell_dll(internal), dll)
+
 
 @unittest.skipUnless(registry.available(), "需要 Windows 注册表")
 class RegistryTests(unittest.TestCase):
@@ -137,6 +159,34 @@ class ShellIntegrationTests(unittest.TestCase):
 
     def _read(self, path: str, name: str = ""):
         return registry.read_value(self.root, path, name)
+
+    def test_frozen_upgrade_switches_all_handlers_and_preserves_previous_dll(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(si, "is_frozen", return_value=True),
+            mock.patch.object(si, "app_root", return_value=Path(tmp)),
+        ):
+            folder = Path(tmp) / "shell"
+            folder.mkdir()
+            old = folder / "ZipMergeShell-v3.dll"
+            old.write_bytes(b"legacy")
+            handlers = [si.PACK_CLSID, *(item[2] for item in si.EXTRACT_COMMANDS)]
+            keys = [si.pack_class_key(self.prefix, clsid) + r"\InprocServer32" for clsid in handlers]
+            for key in keys:
+                registry.write_value(self.root, key, "", str(old))
+            for contents in (b"first", b"second", b"second"):
+                digest = hashlib.sha256(contents).hexdigest()
+                dll = folder / f"ZipMergeShell-{digest}.dll"
+                dll.write_bytes(contents)
+                (folder / "ZipMergeShell.sha256").write_text(digest, encoding="ascii")
+                self.integration.initialize_install_defaults()
+                for key in keys:
+                    self.assertEqual(self._read(key), str(dll))
+                self.assertEqual(old.read_bytes(), b"legacy")
+            dll.write_bytes(b"damaged")
+            self.integration.initialize_install_defaults()
+            for key in keys:
+                self.assertFalse(registry.key_exists(self.root, key))
 
     def test_windows_shell_renders_and_invokes_dynamic_pack_command(self):
         root = Path(__file__).resolve().parents[1]

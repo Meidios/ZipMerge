@@ -7,7 +7,9 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QContextMenuEvent, QKeySequence
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import (
+    QAbstractSpinBox, QApplication, QComboBox, QLineEdit, QPlainTextEdit, QTextEdit, QWidget,
+)
 
 from ..i18n import tr
 from ..util.settings import KEY_SHORTCUTS
@@ -147,8 +149,9 @@ class WorkspaceBindings(QObject):
         self.mouse = {key: cmd for cmd in self.catalog for key in self.keys[cmd.id] if is_mouse(key)}
         app = QApplication.instance()
         app.removeEventFilter(self)
-        if self.mouse:
-            app.installEventFilter(self)
+        self._play_keys = sequences(self.keys["play"])
+        self._composing = False
+        app.installEventFilter(self)
         for cmd in self.catalog:
             action = getattr(self.window, "act_" + cmd.id, None)
             if action is not None and cmd.scope in ("window", "trees", "target_tree"):
@@ -164,14 +167,50 @@ class WorkspaceBindings(QObject):
         target.batch_action.setToolTip(tr("批量重命名") + self._hint("batch"))
         for widget, command in ((target._shortcut_rename, "rename"), (target._shortcut_delete, "delete"),
                                 (target._shortcut_play, "play"), (tab.preview_panel._shortcut_space, "play")):
-            widget.setKeys(sequences(self.keys[command]))
+            # Workspace playback is routed once by the filter, including fullscreen video.
+            widget.setKeys([] if command == "play" else sequences(self.keys[command]))
 
     def _hint(self, command):
         hint = display_keys(self.keys[command])
         return f" ({hint})" if hint else ""
 
+    def _play_key(self, widget, event):
+        if not isinstance(widget, QWidget) or not self._play_keys:
+            return False
+        key = QKeySequence(event.keyCombination())
+        if key not in self._play_keys or self._composing:
+            return False
+        if QApplication.activeModalWidget() or QApplication.activePopupWidget():
+            return False
+        tab = self.window.current_tab()
+        if tab is None:
+            return False
+        preview = tab.preview_panel
+        if widget.window() not in (self.window, preview._video._video):
+            return False
+        focus = QApplication.focusWidget() or widget
+        if isinstance(focus, QAbstractSpinBox) or (
+            isinstance(focus, (QLineEdit, QTextEdit, QPlainTextEdit)) and not focus.isReadOnly()
+        ) or (isinstance(focus, QComboBox) and focus.isEditable()):
+            return False
+        # Only bare Space extends beyond the playback and tree workspaces.
+        if key != QKeySequence(Qt.Key.Key_Space) and not (
+                tab.target_panel.isAncestorOf(widget) or preview.isAncestorOf(widget)
+                or widget in (tab.target_panel, preview, preview._video._video)):
+            return False
+        event.accept()
+        if event.type() == QEvent.Type.KeyPress and not event.isAutoRepeat():
+            preview.toggle_playback()
+        return True
+
     def eventFilter(self, widget, event):
         kind = event.type()
+        if kind == QEvent.Type.InputMethod:
+            self._composing = bool(event.preeditString())
+        elif kind == QEvent.Type.FocusOut:
+            self._composing = False
+        elif kind in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            return self._play_key(widget, event)
         if kind not in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick,
                         QEvent.Type.MouseButtonRelease, QEvent.Type.ContextMenu):
             return False

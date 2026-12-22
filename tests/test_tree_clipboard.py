@@ -29,6 +29,7 @@ class TreeShortcutTests(unittest.TestCase):
         self.w = MainWindow(settings)
         self.addCleanup(self.w.deleteLater)
         self.addCleanup(self.w.close)
+        self.addCleanup(setattr, self.w, "_close_choice", lambda pending: "discard")
         self.addCleanup(self.app.clipboard().clear)
         self.w.show()
         self.tab = self.w.current_tab()
@@ -55,6 +56,7 @@ class TreeShortcutTests(unittest.TestCase):
 
     def chord(self, key, view=None):
         QTest.keyClick(view or self.p.view, key, Qt.KeyboardModifier.ControlModifier)
+        QTest.keyRelease(view or self.p.view, Qt.Key.Key_Control)
 
     def test_scope_including_collapsed_descendants_and_reset(self):
         self.select(self.file)
@@ -66,12 +68,12 @@ class TreeShortcutTests(unittest.TestCase):
         self.chord(Qt.Key.Key_A)
         self.assertEqual(set(self.p.selected_nodes()), set(self.wrapper.walk()))
         self.app.processEvents()
-        self.assertEqual(self.p._selection_stats.text(), "已选 1 项")
+        self.assertEqual(self.p._selection_stats.text(), f"已选 {len(list(self.wrapper.walk()))} 项")
         self.select(self.folder)
         self.chord(Qt.Key.Key_A)
         self.assertEqual(set(self.p.selected_nodes()), set(self.folder.children))
 
-    def test_selection_count_excludes_descendants_and_updates_after_reload(self):
+    def test_selection_count_includes_descendants_and_updates_after_reload(self):
         selection = self.p.view.selectionModel()
         other = next(n for n in self.wrapper.children if not n.is_dir)
         nested = self.folder.children[0].children[0]
@@ -86,17 +88,17 @@ class TreeShortcutTests(unittest.TestCase):
         for node in (self.file, nested, other):
             selection.select(self.p.model.index_for_node(node), flags)
         self.app.processEvents()
-        self.assertEqual(self.p._selection_stats.text(), "已选 2 项")
+        self.assertEqual(self.p._selection_stats.text(), "已选 4 项")
         self.assertEqual(self.p._stats.text(), totals)
 
         self.p.reload_now()
         self.app.processEvents()
-        self.assertEqual(self.p._selection_stats.text(), "已选 2 项")
+        self.assertEqual(self.p._selection_stats.text(), "已选 4 项")
 
         self.tab.session.delete([other])
         self.app.processEvents()  # Apply the scheduled model reset.
         self.app.processEvents()
-        self.assertEqual(self.p._selection_stats.text(), "已选 1 项")
+        self.assertEqual(self.p._selection_stats.text(), "已选 3 项")
 
         selection.clearSelection()
         self.app.processEvents()
@@ -121,7 +123,8 @@ class TreeShortcutTests(unittest.TestCase):
             self.chord(Qt.Key.Key_V)
             self.assertEqual([n.name for n in dest.children], ["对白"])
             self.assertIsNot(dest.children[0], self.folder)
-            self.w._close_tab(0)
+            with patch.object(self.w, "_close_choice", return_value="discard"):
+                self.w._close_tab(0)
             self.assertTrue(path.is_dir())
 
     def test_flat_source_list_copies_original_archive(self):

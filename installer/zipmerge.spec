@@ -15,6 +15,7 @@ src/zipmerge/__init__.py 的 __version__ 生成，保证版本只有一处事实
 """
 
 import fnmatch
+import hashlib
 import json
 from pathlib import Path
 
@@ -143,7 +144,18 @@ def _ffmpeg_binaries() -> list[tuple[str, str]]:
     return found
 
 
-datas: list[tuple[str, str]] = [(str(PROJECT / "build/shell/ZipMergeShell-v3.dll"), "shell")]
+# Explorer can keep the previous build mapped until the user signs out.
+# Collect only this build's DLL and its exact digest, never the build directory.
+shell_dll = PROJECT / "build/shell/ZipMergeShell-v3.dll"
+shell_digest = hashlib.sha256(shell_dll.read_bytes()).hexdigest()
+shell_manifest = shell_dll.with_name("ZipMergeShell.sha256")
+shell_manifest.write_text(shell_digest + "\n", encoding="ascii", newline="\n")
+shell_files = [
+    (f"shell/ZipMergeShell-{shell_digest}.dll", str(shell_dll), "DATA"),
+    ("shell/ZipMergeShell.sha256", str(shell_manifest), "DATA"),
+]
+
+datas: list[tuple[str, str]] = []
 assets = json.loads((PROJECT / "config/sources.json").read_text(encoding="utf-8"))["assets"]
 for asset in assets:
     relative = Path(asset.get("dest", ""))
@@ -233,6 +245,7 @@ collect = COLLECT(
     exe,
     analysis.binaries,
     analysis.datas,
+    shell_files,
     strip=False,
     upx=False,
     name="ZipMerge",

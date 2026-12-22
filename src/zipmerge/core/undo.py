@@ -21,6 +21,12 @@ class UndoStack:
         self._undo: list[Command] = []
         self._redo: list[Command] = []
         self._on_change = on_change
+        # One identity per reachable tree state, including the base of a bounded stack.
+        self._states = [object()]
+
+    @property
+    def revision(self) -> object:
+        return self._states[len(self._undo)]
 
     # ---- 状态 -------------------------------------------------------
 
@@ -41,6 +47,7 @@ class UndoStack:
         return self._redo[-1].label if self._redo else ""
 
     def clear(self) -> None:
+        self._states = [self.revision]
         self._undo.clear()
         self._redo.clear()
         self._notify()
@@ -50,17 +57,15 @@ class UndoStack:
     def do(self, command: Command) -> None:
         """执行并入栈。"""
         command.apply()
-        self._undo.append(command)
-        if len(self._undo) > self._limit:
-            self._undo.pop(0)
-        self._redo.clear()
-        self._notify()
+        self.push_applied(command)
 
     def push_applied(self, command: Command) -> None:
         """命令已由调用方执行时，只入栈。"""
+        self._states[len(self._undo) + 1:] = [object()]
         self._undo.append(command)
         if len(self._undo) > self._limit:
             self._undo.pop(0)
+            self._states.pop(0)
         self._redo.clear()
         self._notify()
 

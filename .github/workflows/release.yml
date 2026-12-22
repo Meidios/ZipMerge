@@ -4,6 +4,11 @@ on:
   push:
     branches: ['codex/release-*']
   workflow_dispatch:
+    inputs:
+      publish_mirror:
+        description: "Publish the verified signed ZipMerge COS build on GitHub"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -62,13 +67,18 @@ jobs:
             python -X utf8 tools/verify_frozen_fixes.py --ui --scale $scale
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+      - name: Verify signed COS mirror
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_mirror
+        run: python -X utf8 tools/github_update.py
       - name: Create release assets and checksums
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_mirror
         run: |
-          python -X utf8 tools/package_release_assets.py
+          python -X utf8 tools/package_release_assets.py --signed-mirror
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = python -c "import sys; sys.path.insert(0,'src'); from zipmerge import __version__; print(__version__)"
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Publish verified release
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_mirror
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -80,7 +90,7 @@ jobs:
               throw "Release $tag is already published; refusing to replace public assets."
             }
           } else {
-            gh release create $tag --target $env:GITHUB_SHA --draft --title "ZipMerge $env:VERSION" --notes-file "docs/releases/$tag.md"
+            gh release create $tag --target $env:GITHUB_SHA --draft --title "ZipMerge $env:VERSION" --notes-file "build/signed-mirror/github.md"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           gh release edit $tag --target $env:GITHUB_SHA --draft=true
@@ -88,5 +98,5 @@ jobs:
           $releaseAssets = Get-ChildItem build/release-assets -File | ForEach-Object FullName
           gh release upload $tag @releaseAssets --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          gh release edit $tag --draft=false --latest --notes-file "docs/releases/$tag.md"
+          gh release edit $tag --draft=false --latest --notes-file "build/signed-mirror/github.md"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
