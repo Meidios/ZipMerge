@@ -149,7 +149,9 @@ def github_notes(notes: str, raw: bytes) -> str:
     """Carry the exact COS bytes inside the GitHub API response without URL indirection."""
     if GITHUB_MARKER in notes:
         raise ValueError("Duplicate update marker")
-    result = notes.rstrip() + "\n\n" + GITHUB_MARKER + base64.b64encode(raw).decode("ascii") + " -->\n"
+    # Older Qt Markdown viewers display raw HTML comments. Keep the signed
+    # marker in the same link definition used by existing public releases.
+    result = notes.rstrip() + "\n\n[zipmerge-update]: " + GITHUB_MARKER + base64.b64encode(raw).decode("ascii") + " -->\n"
     if len(result.encode()) > 125000:
         raise ValueError("Release notes too long")
     return result

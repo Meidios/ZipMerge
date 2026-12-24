@@ -1,5 +1,7 @@
 """Exercise release selection, prompt choices and the real Qt download pipeline."""
 from dataclasses import replace
+import http.client
+import io
 import json
 import os
 import tempfile
@@ -8,15 +10,16 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEventLoop, QSettings, QStandardPaths, QTimer, QUrl
-from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import QApplication, QMainWindow, QDialogButtonBox, QMessageBox
 
 from tools import update_probe, github_update
+from zipmerge import update_transport
 from zipmerge.core.updates import GITHUB_API, github_manifest, github_installer, github_notes, github_cdn
 from zipmerge.core.updates import UpdatePolicy, check_release, localized_notes, verify_manifest
 from zipmerge.ui import update_checker
@@ -94,6 +97,9 @@ class ReleaseTests(unittest.TestCase):
     def test_github_format_and_repository_scoped_handoff(self):
         raw = metadata()
         info = dict(tag_name="v0.1.11", draft=False, prerelease=False, body=github_notes("说明", raw))
+        self.assertIn("\n[zipmerge-update]: <!-- Meidios.Update.v1 ", info["body"])
+        legacy = info["body"].replace("[zipmerge-update]: ", "")
+        self.assertEqual(github_manifest(json.dumps(info | {"body": legacy}).encode()), raw)
         self.assertEqual(github_manifest(json.dumps(info).encode()), raw)
         for override in (dict(draft=True), dict(prerelease=True), dict(tag_name="v0.1.12"),
                          dict(body="unsigned"), dict(body=info["body"]*2)):
@@ -455,6 +461,143 @@ class UpdateUITests(unittest.TestCase):
         if os.name == "nt":
             self.assertEqual(locked, [True])
         path.write_bytes(b"unlocked")
+
+    def proxy_connection(self):
+        self.enterContext(patch.object(update_transport, "build_policy", return_value=policy()))
+        self.u.network.setProxy(QNetworkProxy(QNetworkProxy.HttpProxy, "proxy.invalid", 8123))
+        factory = self.enterContext(patch.object(http.client, "HTTPSConnection"))
+        factory.return_value.sock = None
+        self.u.release = parse(metadata())
+        return factory
+
+    @staticmethod
+    def proxy_response(body=BODY, headers="", status=200):
+        wire = f"HTTP/1.1 {status} Test\r\n{headers}\r\n".encode("ascii") + body
+        sock = Mock()
+        sock.makefile.return_value = io.BytesIO(wire)
+        response = http.client.HTTPResponse(sock)
+        response.begin()
+        return response
+
+    def test_cos_proxy_route_and_verified_download(self):
+        factory = self.proxy_connection()
+        connection = factory.return_value
+        connection.getresponse.return_value = self.proxy_response(headers=f"Content-Length: {len(BODY)}\r\n")
+        url = self.u.release.installer.url
+        with patch.object(self.u.network, "get") as qt_get:
+            self.u._download(self.u.release)
+            self.wait_until_idle()
+            qt_get.assert_not_called()
+        self.assertEqual(self.u.state, "ready")
+        self.assertEqual(self.u.cache_path.read_bytes(), BODY)
+        self.assertEqual(factory.call_args.args, ("proxy.invalid", 8123))
+        self.assertTrue(factory.call_args.kwargs["context"].check_hostname)
+        connection.set_tunnel.assert_called_once_with("example.invalid", 443)
+        self.assertEqual(connection.request.call_args.args, ("GET", QUrl(url).path()))
+        self.assertEqual(connection.request.call_args.kwargs["headers"]["Accept-Encoding"], "identity")
+        connection.close.assert_called_once()
+        for other in (github_installer("0.1.11"), policy().base + "latest.json",
+                      url.replace("example.invalid", "elsewhere.invalid")):
+            self.assertIsNone(update_transport._cos_proxy(self.u.network, other))
+        for kind in (QNetworkProxy.NoProxy, QNetworkProxy.Socks5Proxy):
+            self.u.network.setProxy(QNetworkProxy(kind))
+            self.assertIsNone(update_transport._cos_proxy(self.u.network, url))
+
+    def test_cos_proxy_rejects_invalid_transfers_and_preserves_cache(self):
+        connection = self.proxy_connection().return_value
+        path = self.u.cache_path
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"previous")
+        for name, response in (
+            ("redirect", self.proxy_response(status=302, headers="Location: /other\r\n")),
+            ("invalid length", self.proxy_response(headers="Content-Length: -1\r\n")),
+            ("oversized header", self.proxy_response(headers=f"Content-Length: {len(BODY)+1}\r\n")),
+            ("oversized body", self.proxy_response(BODY + b"x")),
+            ("truncated", self.proxy_response(BODY[:-1], f"Content-Length: {len(BODY)}\r\n")),
+            ("encoded", self.proxy_response(headers="Content-Encoding: gzip\r\n")),
+            ("wrong digest", self.proxy_response(b"x" * len(BODY))),
+            ("timeout", TimeoutError()),
+        ):
+            with self.subTest(name=name):
+                connection.getresponse.side_effect = [response]
+                self.u._download(self.u.release)
+                self.wait_until_idle()
+                self.assertEqual(self.u.state, "failed")
+                self.assertEqual(list(path.parent.iterdir()), [path])
+                self.assertEqual(path.read_bytes(), b"previous")
+                if name == "timeout":
+                    self.assertIn("超时", self.u.status)
+
+    def test_cos_proxy_cancel_during_progress_then_retry(self):
+        connection = self.proxy_connection().return_value
+        connection.getresponse.side_effect = [self.proxy_response(), self.proxy_response()]
+        self.u._mirrors = ("cos", "github")
+        threads = []
+
+        def cancel_after_progress():
+            if self.u.downloading and self.u.progress:
+                threads.append(threading.get_ident())
+                self.u.cancel_download()
+
+        self.u.state_changed.connect(cancel_after_progress)
+        with patch.object(self.u.network, "get") as qt_get:
+            self.u._download(self.u.release)
+            self.wait_until_idle()
+            self.u.state_changed.disconnect(cancel_after_progress)
+            self.assertEqual(threads, [threading.get_ident()])
+            self.assertEqual(self.u.state, "available")
+            self.assertFalse(list(self.u.cache_path.parent.iterdir()))
+            self.u._download(self.u.release)
+            self.wait_until_idle()
+            self.assertEqual(self.u.state, "ready")
+            self.assertEqual(self.u.cache_path.read_bytes(), BODY)
+            qt_get.assert_not_called()
+
+    def test_cos_proxy_deadline_and_shutdown_ignore_late_data(self):
+        connection = self.proxy_connection().return_value
+        for shutdown in (False, True):
+            with self.subTest(shutdown=shutdown):
+                entered, release, closed = threading.Event(), threading.Event(), threading.Event()
+                def wait_for_release():
+                    entered.set()
+                    release.wait(3)
+                    return self.proxy_response()
+                connection.getresponse.side_effect = wait_for_release
+                connection.close.side_effect = closed.set
+                consume, done = Mock(), Mock()
+                with patch.object(update_transport, "_TOTAL_SECONDS", 0):
+                    cancel = update_transport.get(self.u.network, self.u.release.installer.url,
+                                                  len(BODY), consume, done, asset=True)
+                try:
+                    self.assertTrue(entered.wait(2))
+                    if shutdown:
+                        cancel(shutdown=True)
+                    else:
+                        loop = QEventLoop()
+                        QTimer.singleShot(100, loop.quit)
+                        loop.exec()
+                finally:
+                    release.set()
+                self.assertTrue(closed.wait(2))
+                self.app.processEvents()
+                cancel()
+                consume.assert_not_called()
+                done.assert_called_once_with("" if shutdown else "更新请求超时。", shutdown)
+
+    def test_cos_proxy_authentication_delegates_to_qt_before_reading(self):
+        connection = self.proxy_connection().return_value
+        connection.connect.side_effect = OSError()
+        connection.get_proxy_response_headers.return_value = {"Proxy-Authenticate": "Negotiate"}
+        def qt_request(manager, url, limit, consume, done, asset):
+            consume(BODY)
+            QTimer.singleShot(0, lambda: done("", False))
+            return Mock()
+        with patch.object(update_transport, "_request", side_effect=qt_request) as qt:
+            self.u._download(self.u.release)
+            self.wait_until_idle()
+            self.assertEqual(qt.call_args.args[1], self.u.release.installer.url)
+            self.assertEqual(self.u.state, "ready")
+        connection.request.assert_not_called()
 
     def test_transfer_integrity_and_cancel(self):
         class Handler(BaseHTTPRequestHandler):
