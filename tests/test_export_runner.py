@@ -206,7 +206,7 @@ class PrepareOptionsTests(unittest.TestCase):
         parent = SimpleNamespace(_workspaces=lambda: [tab])
         with mock.patch("zipmerge.ui.export_runner._ask_existing", return_value="cancel") as ask:
             self.assertIsNone(prepare_options(parent, self.session, ExportOptions(other)))
-        self.assertEqual(ask.call_args.kwargs["protected"], other)
+        self.assertTrue(other.samefile(ask.call_args.kwargs["protected"]))
 
     def test_refresh_lists_all_changed_inputs_before_accepting_new_revision(self):
         from PySide6.QtWidgets import QMessageBox
