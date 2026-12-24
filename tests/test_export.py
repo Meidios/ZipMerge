@@ -13,6 +13,7 @@ from unittest import mock
 from zipmerge.core import ResolveStrategy
 from zipmerge.core.exporter import (
     ExportCancelled,
+    ExportFailure,
     ExportOptions,
     build_resolution,
     estimate_export_size,
@@ -78,6 +79,48 @@ class ExportIntegrationTests(unittest.TestCase):
         create_archive(a_zip, "zip", a_src)
         create_archive(b_zip, "7z", b_src)
         return a_zip, b_zip
+
+    def test_input_and_alias_are_protected(self):
+        archive, _ = self._build_sources()
+        self.session.import_archive(archive)
+        alias = self.tmp / "链接.zip"
+        alias.hardlink_to(archive)
+        before = digest(archive.read_bytes())
+        for path in (archive, alias):
+            with self.assertRaises(ExportFailure):
+                run_export(self.session.root, self.session.sources, ExportOptions(path))
+            self.assertEqual(digest(path.read_bytes()), before)
+
+    def test_concurrent_target_change_is_preserved(self):
+        from zipmerge.core.file_state import OutputState
+
+        archive, other = self._build_sources()
+        self.session.import_archive(archive)
+        for path in (other, self.tmp / "空闲.zip"):
+            options = ExportOptions(path, confirmed=OutputState.read(path))
+            path.write_bytes(b"concurrent writer")
+            with self.assertRaises(ExportFailure):
+                run_export(self.session.root, self.session.sources, options)
+            self.assertEqual(path.read_bytes(), b"concurrent writer")
+
+    def test_repeated_member_export_and_materialization(self):
+        from zipmerge.core.materialize import MaterializeRequest, materialize_directory
+
+        first, second = self._build_sources()
+        wrapper = self.session.import_archive(first)
+        self.session.import_archive(second)
+        item = next(n for n in wrapper.iter_files() if n.name == "boom.wav")
+        preview = self.session.new_folder(self.session.root, "试听")
+        self.session.paste([item], preview)
+        copy = self.session.paste([wrapper], preview)[0]
+        self.session.rename(copy, "副本")
+        out = self.tmp / "交付.7z"
+        run_export(self.session.root, self.session.sources, ExportOptions(out, fmt="7z"))
+        extract_entries(out, None, self.tmp / "result")
+        materialize_directory(MaterializeRequest(self.session.root, self.session.sources, self.tmp / "drag"))
+        for folder in ("result", "drag"):
+            files = list((self.tmp / folder).rglob("boom.wav"))
+            self.assertCountEqual([p.read_bytes() for p in files], [b"boom-A"] * 3 + [b"boom-B"])
 
     def test_two_archives_merge_end_to_end(self) -> None:
         a_zip, b_zip = self._build_sources()

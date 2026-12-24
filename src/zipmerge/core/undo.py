@@ -28,6 +28,10 @@ class UndoStack:
     def revision(self) -> object:
         return self._states[len(self._undo)]
 
+    def invalidate_revisions(self) -> None:
+        """Reloaded sources affect every reachable state, including undo and redo."""
+        self._states = [object() for _ in self._states]
+
     # ---- 状态 -------------------------------------------------------
 
     @property

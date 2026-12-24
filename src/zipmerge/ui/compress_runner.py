@@ -31,8 +31,8 @@ class CompressWorker(QThread):
         except Exception as exc:
             self.error = exc
 
-    def report_progress(self, percent: int, _raw: str) -> None:
-        self.progress.emit(min(percent, 99), "")
+    def report_progress(self, percent: int, message: str) -> None:
+        self.progress.emit(min(percent, 99), message)
 
 
 def run_compress_dialog(paths: list[str]) -> Path | None:

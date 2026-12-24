@@ -226,7 +226,8 @@ class DragExportController:
                 self.session.discard_drag_output(destination)
                 return ()
             paths = result.paths
-            self._cache[signature] = paths
+            if signature is not None:
+                self._cache[signature] = paths
         return paths
 
     def copy_to_clipboard(self, root: TargetNode) -> bytes | None:
@@ -300,7 +301,7 @@ class DragExportController:
             box.exec()
         return holder.get("result")
 
-    def _signature(self, root: TargetNode) -> tuple:
+    def _signature(self, root: TargetNode) -> tuple | None:
         nodes = tuple(
             (
                 node.name, node.is_dir, node.kind.value,
@@ -315,7 +316,7 @@ class DragExportController:
             path = self.session.sources[source_id].archive_path
             try:
                 stat = path.stat()
-                archives.append((source_id, stat.st_size, stat.st_mtime_ns))
+                archives.append((source_id, stat.st_ino, stat.st_size, stat.st_mtime_ns))
             except OSError:
                 archives.append((source_id, -1, -1))
         disk_paths = []
@@ -326,7 +327,10 @@ class DragExportController:
             path = Path(raw)
             try:
                 stat = path.stat()
-                disk_paths.append((str(path), stat.st_size, stat.st_mtime_ns))
+                disk_paths.append((str(path), stat.st_ino, stat.st_size, stat.st_mtime_ns))
             except OSError:
                 disk_paths.append((str(path), -1, -1))
+        # Directory mtimes don't capture changes below a subdirectory.
+        if any(node.is_dir and node.source and node.source.disk_path for node in root.walk()):
+            return None
         return nodes, tuple(archives), tuple(disk_paths)

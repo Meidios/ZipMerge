@@ -479,6 +479,14 @@ class PreviewPanel(QWidget):
         if node.is_dir:
             self._show_info(node, tr("文件夹：导出时会保留其目录结构"))
             return
+        source = self.session.source_of(node)
+        if source:
+            try:
+                source.check_source()
+            except OSError as exc:
+                self._cache.clear()
+                self._show_error(str(exc))
+                return
         suffix = Path(node.name).suffix.lower()
         if suffix in IMAGE_EXT:
             self._show_image(node)

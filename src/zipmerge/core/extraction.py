@@ -299,7 +299,7 @@ def inspect_extraction_conflicts(
         if is_dir:
             directory_exists(path)
         elif directory_exists(path.parent) and path.exists():
-            if path.resolve() in sources:
+            if path.resolve() in sources or any(src.exists() and path.samefile(src) for src in sources):
                 structural.append(tr("目标文件是所选的源压缩包：{0}", path))
             elif path.is_dir():
                 structural.append(tr("需要文件，但已有文件夹：{0}", path))

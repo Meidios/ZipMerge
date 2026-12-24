@@ -12,6 +12,9 @@ from pathlib import Path
 from zipmerge.i18n import tr
 from ..engine import ArchiveCancelled, create_archive
 from ..engine.sevenzip import ProgressCallback
+from .file_state import check_cancel, scan_disk
+from .space import candidate_bytes, check_space
+from .verification import verify_candidate, read_member
 
 
 def compress_here(
@@ -41,7 +44,7 @@ def compress_here(
         if stat.S_ISDIR(mode):
             directories.add(source)
     contents_only = len(sources) == 1 and first in directories
-    name = first.name if contents_only else parent.name or first.stem
+    output_name = first.name if contents_only else parent.name or first.stem
     workdir = first if contents_only else parent
     members = None
     staging_parent = parent
@@ -60,18 +63,50 @@ def compress_here(
             members = [str(item) for item in selected]
         else:
             members = [str(item.relative_to(workdir)) for item in selected]
+    if contents_only:
+        selected = [first]
+    snapshots = {}
+    expected = {}
+    for source in selected:
+        directory = source in directories
+        snapshot = scan_disk(source, directory, cancel)
+        snapshots[source] = snapshot
+        prefix = Path(".") if contents_only else (
+            source.relative_to(workdir) if source.is_relative_to(workdir) else Path(source.name))
+        for relative in snapshot.directories:
+            name = prefix / relative
+            if name != Path("."):
+                expected[str(name)] = None
+        for relative in snapshot.files:
+            check_cancel(cancel)
+            name = str(prefix / relative)
+            if name in expected:
+                raise ValueError(tr("压缩包内有重复路径：{0}", name))
+            expected[name] = read_member(source / relative, cancel)
+    size = sum(item.size for item in expected.values() if item)
+    check_space([(staging_parent, 0, candidate_bytes(size, len(expected)))],
+                lambda message: on_progress(0, message) if on_progress else None)
     with tempfile.TemporaryDirectory(prefix=".zipmerge-pack-", dir=staging_parent) as staging:
         candidate = Path(staging) / "output.zip"
         create_archive(
             candidate, "zip", workdir, paths=members,
-            on_progress=on_progress, cancel=cancel,
+            on_progress=(lambda percent, _: on_progress(percent * 9 // 10, tr("正在打包…"))) if on_progress else None,
+            cancel=cancel,
         )
+        def report(percent, _):
+            if on_progress:
+                on_progress(90 + percent * 9 // 100, tr("正在验证压缩包…"))
+
+        verify_candidate(candidate, expected, cancel=cancel, progress=report)
+        for source, snapshot in snapshots.items():
+            if scan_disk(source, source in directories, cancel) != snapshot:
+                raise OSError(tr("来源已变化，请重新读取：{0}", source))
         number = 1
         while True:
             if cancel is not None and cancel.is_set():
                 raise ArchiveCancelled(tr("操作已取消"))
             suffix = "" if number == 1 else f"_{number}"
-            destination = parent / f"{name}{suffix}.zip"
+            destination = parent / f"{output_name}{suffix}.zip"
             if destination.exists():
                 number += 1
                 continue

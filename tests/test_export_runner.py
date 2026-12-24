@@ -191,6 +191,43 @@ class PrepareOptionsTests(unittest.TestCase):
         create_archive(archive, "zip", src)
         self.first_wrapper = self.session.import_archive(archive)
 
+    def test_protected_input_only_allows_another_path(self):
+        archive = self.tmp / "包A.zip"
+        with mock.patch("zipmerge.ui.export_runner._ask_existing", return_value="bump") as ask:
+            prepared = prepare_options(None, self.session, ExportOptions(archive))
+        self.assertTrue(ask.call_args.kwargs["protected"])
+        self.assertNotEqual(prepared.output_path, archive)
+
+    def test_other_tab_is_protected(self):
+        from types import SimpleNamespace
+        other = self.tmp / "other.zip"
+        other.write_bytes(b"another session")
+        tab = SimpleNamespace(session=SimpleNamespace(archive_paths=[other]))
+        parent = SimpleNamespace(_workspaces=lambda: [tab])
+        with mock.patch("zipmerge.ui.export_runner._ask_existing", return_value="cancel") as ask:
+            self.assertIsNone(prepare_options(parent, self.session, ExportOptions(other)))
+        self.assertEqual(ask.call_args.kwargs["protected"], other)
+
+    def test_refresh_lists_all_changed_inputs_before_accepting_new_revision(self):
+        from PySide6.QtWidgets import QMessageBox
+
+        files = [self.tmp / name for name in ("甲.wav", "乙.wav")]
+        for path in files:
+            path.write_bytes(b"old")
+        self.session.import_disk_paths(files)
+        revision = self.session.undo.revision
+        for path in files:
+            path.write_bytes(b"updated")
+        with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as ask:
+            self.assertIsNone(prepare_options(None, self.session, ExportOptions(self.tmp / "out.zip")))
+            for path in files:
+                self.assertIn(str(path), ask.call_args.args[2])
+        self.assertIs(self.session.undo.revision, revision)
+        with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            prepared = prepare_options(None, self.session, ExportOptions(self.tmp / "out.zip"))
+        self.assertTrue(prepared.revision_valid())
+        self.assertIsNot(self.session.undo.revision, revision)
+
     def test_no_dialog_when_clean(self) -> None:
         options = ExportOptions(output_path=self.tmp / "ok.zip")
         with mock.patch.object(ConflictDialog, "exec") as exec_mock:

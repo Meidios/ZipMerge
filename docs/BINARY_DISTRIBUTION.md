@@ -1,4 +1,4 @@
-# ZipMerge 0.1.28 — Binary distribution notices
+# ZipMerge 0.1.29 — Binary distribution notices
 
 ## English
 
@@ -13,11 +13,11 @@ build configuration, and shared-library hashes. NOTICE_HASHES.json verifies
 the complete notice tree. Some upstream source notice collections also cover
 optional features not compiled into this application.
 
-The same release provides `ZipMerge-0.1.28-ThirdParty-Notices.zip` and
-`ZipMerge-0.1.28-ThirdParty-Sources.7z`. These contain the notices and the
+The same release provides `ZipMerge-0.1.29-ThirdParty-Notices.zip` and
+`ZipMerge-0.1.29-ThirdParty-Sources.7z`. These contain the notices and the
 unmodified corresponding source archives listed in the manifest, respectively.
 They are available alongside the installer, without a purchase or account:
-https://github.com/Meidios/ZipMerge/releases/tag/v0.1.28
+https://github.com/Meidios/ZipMerge/releases/tag/v0.1.29
 
 | Component | Version | Applicable terms and location |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ https://github.com/Meidios/ZipMerge/releases/tag/v0.1.28
 | PySide6 and Shiboken6 | 6.10.2 | LGPL-3.0 option; upstream/pyside-setup contains license texts, attribution and binding source notices. |
 | FFmpeg shared libraries | 7.1.2 | LGPL-2.1-or-later plus permissive third-party portions; upstream/ffmpeg and upstream/qtmultimedia. The actual binary configuration does not enable GPL, nonfree, or version3 options. |
 | FFmpeg zlib dependency | 1.3.1 | zlib license, upstream/zlib. |
-| 7-Zip | 25.01 | LGPL-2.1-or-later, BSD portions and unRAR restrictions; 7-Zip-License.txt and upstream/7zip. The RAR decoding code must not be used to develop a RAR-compatible compressor. |
+| 7-Zip | 26.06 | LGPL-2.1-or-later, BSD portions and unRAR restrictions; 7-Zip-License.txt and upstream/7zip. The RAR decoding code must not be used to develop a RAR-compatible compressor. |
 | CPython | 3.13.14 | PSF and incorporated notices; Python-distribution-LICENSE.txt and upstream/cpython. |
 | OpenSSL | 3.0.21 | Apache-2.0; upstream/openssl. |
 | libffi | 3.4.4 | MIT; upstream/libffi. |
@@ -62,7 +62,7 @@ instructions. FFMPEG_BUILD.json preserves the actual upstream compiler options;
 its original build-machine paths are informational, not required local paths.
 
 To rebuild the application against replacement bindings, use the project source
-at tag v0.1.28, install the modified PySide6/Shiboken6 wheels, preserve the
+at tag v0.1.29, install the modified PySide6/Shiboken6 wheels, preserve the
 compatible APIs, and build the PyInstaller onedir bundle described in the README.
 The public-release preparation script pins official versions and hashes for
 verification; for a modified local build, regenerate its source and notice
@@ -92,6 +92,6 @@ Qt 和绑定库在 `_internal/PySide6/`、`_internal/shiboken6/`；FFmpeg 在
 修改版需匹配 Windows x64、Python ABI、导出符号和共享库 ABI。
 
 源码资料包保留相关上游源码、许可证和构建脚本。本项目未修改这些上游库。
-可按上游说明构建共享库，或使用 v0.1.28 项目源码和修改版绑定重新打包。具体流程见 README。
+可按上游说明构建共享库，或使用 v0.1.29 项目源码和修改版绑定重新打包。具体流程见 README。
 正式发布校验锁定官方版本与哈希，修改构建时应重新生成对应的源码和许可清单。
 不需要激活密钥、签名绕过或安装秘密即可运行修改版。

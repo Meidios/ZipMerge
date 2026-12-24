@@ -102,6 +102,11 @@ class RarSupportTests(unittest.TestCase):
         self.assertEqual((out / "test.txt").read_bytes(), b"test text document\r\n")
         self.assertEqual((out / "testdir" / "test.txt").read_bytes(), b"test text document\r\n")
         self.assertEqual((out / "testlink").read_bytes(), b"test.txt")
+        self.assertFalse((out / "testlink").is_symlink())
+        selected = self.tmp / "selected"
+        extract_entries(archive, ["testlink"], selected)
+        self.assertEqual((selected / "testlink").read_bytes(), b"test.txt")
+        self.assertFalse((selected / "test.txt").exists())
         self.assertTrue((out / "testemptydir").is_dir())
 
     def test_rar5_lists_tests_and_extracts_known_content(self) -> None:

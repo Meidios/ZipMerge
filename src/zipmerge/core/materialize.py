@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import os
 import shutil
+from uuid import uuid4
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,9 +12,11 @@ from zipmerge.i18n import tr
 from ..engine import ArchiveCancelled, ArchiveError, extract_entries
 from ..util.paths import long_path
 from .conflict import detect_conflicts
-from .exporter import ExportCancelled, ExportFailure, ProgressFn, _Reporter
+from .exporter import ExportCancelled, ExportFailure, ProgressFn, _Reporter, place_files
 from .nodes import NodeKind, TargetNode
-from .plan import Mapping, build_export_plan
+from .plan import Mapping
+from .space import check_layout_space
+from .preflight import prepare_inputs
 from .session import SourceArchive
 
 
@@ -116,10 +118,14 @@ def materialize_directory(
     """将请求树写到目录；失败或取消时移除本次候选目录。"""
     reporter = _Reporter(on_progress, cancel)
     destination = Path(request.destination)
-    raw_root = destination / ".zipmerge-raw"
+    raw_root = destination / f".zipmerge-raw-{uuid4().hex}"
     reporter.check_cancelled()
     try:
-        mappings = build_export_plan(request.root, expand_disk_dirs=True)
+        prepared = prepare_inputs(request.root, request.sources, cancel)
+        mappings = prepared.mappings
+        check_layout_space(prepared, mappings, destination, warn=lambda msg: reporter.report(0, msg))
+    except ArchiveCancelled as exc:
+        raise ExportCancelled() from exc
     except OSError as exc:
         raise ExportFailure(str(exc)) from exc
     if not mappings:
@@ -141,10 +147,10 @@ def materialize_directory(
         more = tr("\n另有 {0} 项", len(unsafe_paths) - 12) if len(unsafe_paths) > 12 else ""
         raise ExportFailure(tr("所选内容存在不安全的同名或文件/目录冲突：\n{0}{1}", paths, more))
 
+    if destination.is_dir() and any(destination.iterdir()):
+        raise ExportFailure(tr("暂存目录非空：{0}", destination))
     try:
-        if destination.exists():
-            shutil.rmtree(long_path(destination))
-        destination.mkdir(parents=True)
+        destination.mkdir(parents=True, exist_ok=True)
         for item in mappings:
             if item.is_dir:
                 (destination / item.target_path).mkdir(parents=True, exist_ok=True)
@@ -172,7 +178,7 @@ def materialize_directory(
             try:
                 extract_entries(
                     source.archive_path,
-                    [item.node.source.entry_path for item in items if item.node.source],
+                    list(dict.fromkeys(item.node.source.entry_path for item in items)),
                     output,
                     password=source.password,
                     on_progress=lambda pct, _text, e=emit, name=source.archive_path.name: e(
@@ -192,28 +198,9 @@ def materialize_directory(
             if item.kind in {NodeKind.ARCHIVE_ENTRY, NodeKind.DISK_FILE}
             and not item.is_dir
         ]
-        total = max(1, len(layout_items))
-        emit = reporter.segment(60, 99)
-        for index, item in enumerate(layout_items):
-            reporter.check_cancelled()
-            target = destination / item.target_path
-            ref = item.node.source
-            if item.kind is NodeKind.ARCHIVE_ENTRY:
-                if ref is None or not ref.source_id or not ref.entry_path:
-                    continue
-                raw = raw_root / ref.source_id / ref.entry_path
-                if not raw.is_file():
-                    raise ExportFailure(tr("源包中缺少条目：{0}", ref.entry_path))
-                target.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(long_path(raw), long_path(target))
-            elif item.kind is NodeKind.DISK_FILE:
-                source_path = Path(ref.disk_path) if ref and ref.disk_path else None
-                if source_path is None or not source_path.is_file():
-                    raise ExportFailure(tr("磁盘文件不存在：{0}", source_path))
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(long_path(source_path), long_path(target))
-            emit(int(100 * (index + 1) / total), tr("正在整理 {0}", item.target_path))
+        place_files(layout_items, raw_root, destination, reporter, reporter.segment(60, 99))
 
+        prepared.check(cancel)
         shutil.rmtree(long_path(raw_root), ignore_errors=True)
         reporter.report(100, tr("拖出内容已准备完成"))
         paths = tuple(destination / child.name for child in request.root.children)
@@ -223,6 +210,9 @@ def materialize_directory(
             file_count=sum(not item.is_dir for item in mappings),
             dir_count=sum(item.is_dir for item in mappings),
         )
+    except ArchiveCancelled as exc:
+        shutil.rmtree(long_path(destination), ignore_errors=True)
+        raise ExportCancelled() from exc
     except (ExportCancelled, ExportFailure):
         shutil.rmtree(long_path(destination), ignore_errors=True)
         raise

@@ -271,7 +271,7 @@ def main(argv=None) -> int:
     temp_root = Path(str(settings.value(KEY_TEMP_ROOT, "") or default_root()))
     purge_stale(temp_root)
 
-    window = MainWindow(settings=settings, theme=theme)
+    window = MainWindow(settings=settings, theme=theme, recovery=True)
 
     server = SingleInstanceServer()
     server.request_received.connect(lambda request: _dispatch_request(window, request))
@@ -279,6 +279,7 @@ def main(argv=None) -> int:
 
     theme.start_watching()
     window.show()
+    window.recovery.offer()
 
     # 只由安装器设置一次性标记；源码运行、便携运行和后续普通启动不会打扰用户。
     run_post_install_integration_prompt(window, settings, integration)

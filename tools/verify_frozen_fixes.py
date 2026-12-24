@@ -239,6 +239,8 @@ def main():
         sys.modules["PySide6.QtTest"] = test_module
         test_spec.loader.exec_module(test_module)
         suite = unittest.defaultTestLoader.loadTestsFromNames([
+            "tests.test_recovery", "tests.test_reliability", "tests.test_export",
+            "tests.test_export_runner", "tests.test_materialize", "tests.test_rar",
             "tests.test_archive_password", "tests.test_native_drag", "tests.test_design",
             "tests.test_compress_here", "tests.test_main.ParseArgsTests", "tests.test_extraction",
             "tests.test_settings_dialog", "tests.test_shell_integration",

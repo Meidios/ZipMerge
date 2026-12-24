@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tempfile
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +24,7 @@ from .imports import (
 )
 from .nodes import NodeKind, SourceRef, TargetNode, new_root, validate_name
 from .undo import UndoStack
+from .file_state import FileState, SourceChanged
 
 
 @dataclass
@@ -34,17 +36,24 @@ class SourceArchive:
     display_name: str
     listing: ArchiveListing
     password: str | None = None
+    baseline: FileState | None = field(default=None, repr=False)
     _entries_by_path: dict[str, ArchiveEntry] = field(init=False, repr=False)
     _entry_count: int = field(init=False, repr=False)
     _total_size: int = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
+        if self.baseline is None and self.archive_path.is_file():
+            self.baseline = FileState.read(self.archive_path)
         self._entries_by_path = {
             normalize_entry_path(entry.path): entry for entry in self.listing.entries
         }
         files = [entry for entry in self.listing.entries if not entry.is_dir]
         self._entry_count = len(files)
         self._total_size = sum(entry.size for entry in files)
+
+    def check_source(self):
+        if self.baseline is not None and FileState.read(self.archive_path) != self.baseline:
+            raise SourceChanged(self.archive_path)
 
     def entry(self, path: str) -> ArchiveEntry | None:
         """按规范化包内路径 O(1) 查找条目。"""
@@ -93,11 +102,16 @@ class MergeSession:
 
         self._wrappers: dict[str, TargetNode] = {}
         self._source_seq = 0
+        self._scan_cancel = threading.Event()
 
     # ---- 生命周期 ---------------------------------------------------
 
+    def stop_import_scans(self) -> None:
+        self._scan_cancel.set()
+
     def close(self) -> None:
         """清理本会话的临时目录。"""
+        self.stop_import_scans()
         self._remove_delivery_dir(self.temp_dir, "session.close", self._temporary_archive)
 
     def _remove_delivery_dir(self, directory, reason, archive):
@@ -261,7 +275,7 @@ class MergeSession:
         conflict_resolver: Callable[[int], ResolveStrategy | None] | None = None,
     ) -> list[TargetNode]:
         """导入磁盘散文件 / 文件夹；``parent`` 缺省挂到根。"""
-        imported = build_disk_nodes(paths)
+        imported = build_disk_nodes(paths, cancel=self._scan_cancel)
         return self.add_nodes(
             parent or self.root,
             imported.nodes,
@@ -386,7 +400,8 @@ class MergeSession:
 
     def _unique_source_id(self, base: str) -> str:
         candidate = base
-        while candidate in self.sources:
+        used = {name.casefold() for name in self.sources}
+        while candidate.casefold() in used:
             self._source_seq += 1
             candidate = f"{base}_{self._source_seq}"
         return candidate

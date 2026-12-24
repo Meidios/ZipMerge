@@ -36,6 +36,7 @@ class TemporaryArchiveCard(QWidget):
 
         self._path: Path | None = None
         self._password: str | None = None
+        self.inputs = None
         self._state = STATE_READY
         self._press_position: QPoint | None = None
         self._palette: Palette = palette_for("dark")
@@ -106,6 +107,7 @@ class TemporaryArchiveCard(QWidget):
             self._set_state(STATE_STALE)
 
     def clear_archive(self) -> None:
+        self.inputs = None
         self._path = None
         self._password = None
         self._press_position = None
@@ -174,6 +176,16 @@ class TemporaryArchiveCard(QWidget):
     def _ensure_available(self, action: str) -> bool:
         if self._path is None:
             return False
+        if self.inputs and self._state == STATE_READY:
+            from .export_runner import _scan
+            from ..engine import ArchiveCancelled
+            try:
+                _scan(self, self.inputs.check)
+            except ArchiveCancelled:
+                return False
+            except OSError:
+                self.mark_stale()
+                return False
         metadata = delivery_log.observe(action, self._path, card_state=self._state)
         if self._state != STATE_READY:
             return False

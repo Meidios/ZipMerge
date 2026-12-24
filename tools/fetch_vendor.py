@@ -126,6 +126,7 @@ def main() -> int:
         if expected and expected != digest:
             failures.append(f"{asset['name']}: 期望 {expected} 实际 {digest}")
             print(f"  哈希不匹配！期望 {expected}")
+            continue
         elif not expected:
             print(f"  sha256 {digest}")
             if args.freeze:

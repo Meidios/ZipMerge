@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -189,6 +190,40 @@ def _creation_flags() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+@contextmanager
+def _watch_process(proc, cancel):
+    """Interrupt a blocked 7-Zip pipe read and always reap the child."""
+    stop = threading.Event()
+
+    def watch_cancel():
+        while not stop.wait(0.02):
+            if cancel.is_set():
+                if proc.poll() is None:
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+                return
+
+    watcher = None
+    if cancel is not None:
+        watcher = threading.Thread(target=watch_cancel, name="ZipMerge-7z-cancel", daemon=True)
+        watcher.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        if watcher is not None:
+            watcher.join(timeout=0.2)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if proc.stdout is not None:
+            proc.stdout.close()
+    if cancel is not None and cancel.is_set():
+        raise ArchiveCancelled(tr("操作已取消"))
+
+
 def _run(
     args: Sequence[str],
     *,
@@ -221,31 +256,7 @@ def _run(
         raise ArchiveError(tr("无法启动 7-Zip：{0}", exc)) from exc
 
     collected: list[str] = []
-    watcher_stop = threading.Event()
-    killed_for_cancel = threading.Event()
-    watcher: threading.Thread | None = None
-    if cancel is not None:
-        def watch_cancel() -> None:
-            # stdout.readline() 在 Windows 管道上可能长期阻塞；取消必须从另一线程
-            # 直接终止进程，才能让读取端立刻返回。
-            while not watcher_stop.wait(0.02):
-                if not cancel.is_set():
-                    continue
-                if proc.poll() is None:
-                    try:
-                        proc.kill()
-                        killed_for_cancel.set()
-                    except OSError:
-                        pass
-                return
-
-        watcher = threading.Thread(
-            target=watch_cancel,
-            name="ZipMerge-7z-cancel",
-            daemon=True,
-        )
-        watcher.start()
-    try:
+    with _watch_process(proc, cancel):
         assert proc.stdout is not None
         for line in proc.stdout:
             collected.append(line)
@@ -254,19 +265,8 @@ def _run(
                 if match:
                     on_progress(int(match.group(1)), line.strip())
         returncode = proc.wait()
-    finally:
-        watcher_stop.set()
-        if watcher is not None:
-            watcher.join(timeout=0.2)
-        if proc.poll() is None:  # pragma: no cover - 异常路径
-            proc.kill()
-            proc.wait()
-        if proc.stdout is not None:
-            proc.stdout.close()
 
     output = "".join(collected)
-    if killed_for_cancel.is_set():
-        raise ArchiveCancelled(tr("操作已取消"), output=output, returncode=returncode)
     if returncode != 0:
         detail = _last_error_line(output) or tr("7-Zip 执行失败")
         raise ArchiveError(detail, output=output, returncode=returncode)
@@ -357,6 +357,49 @@ def _prepare_listfile(
     return listfile, names
 
 
+def _rar4_link_files(archive, paths, out, password, overwrite, cancel):
+    # 26.06 creates Unix symlinks on Windows. Preserve the 25.01 behaviour:
+    # only the stored name bytes become a regular file, never a filesystem link.
+    with open(archive, "rb") as stream:
+        if stream.read(7) != b"Rar!\x1a\x07\x00":
+            return
+    listing = list_with_info(archive, password, cancel=cancel)
+    selected = {name.casefold() for name in paths}
+    for entry in listing.entries:
+        if not entry.attributes.startswith("l"):
+            continue
+        rel = Path(entry.path)
+        if selected and not any(str(part).casefold() in selected for part in (rel, *rel.parents)):
+            continue
+        path = out / rel
+        if (rel.anchor or ".." in rel.parts or ":" in entry.path or entry.size > 65536
+                or not path.resolve().is_relative_to(out.resolve()) or path.is_symlink()):
+            raise ArchiveError(tr("无法安全提取：{0}", entry.path))
+        if overwrite == "skip" and path.exists():
+            continue
+        if cancel is not None and cancel.is_set():
+            raise ArchiveCancelled(tr("操作已取消"))
+        args = [*_base_command(), "x", "-so", "-spd", *_password_switch(password),
+                "--", archive, entry.path]
+        proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, creationflags=_creation_flags())
+        with _watch_process(proc, cancel):
+            payload = proc.stdout.read(entry.size + 1)
+            if len(payload) > entry.size:
+                raise ArchiveError(tr("无法提取：{0}", entry.path))
+            returncode = proc.wait()
+        if returncode or len(payload) != entry.size:
+            raise ArchiveError(tr("无法提取：{0}", entry.path))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+            staged = Path(folder) / "entry"
+            staged.write_bytes(payload)
+            if overwrite == "skip":
+                staged.rename(path)
+            else:
+                staged.replace(path)
+
+
 def extract_entries(
     archive: str | os.PathLike[str],
     paths: Sequence[str] | None,
@@ -383,6 +426,9 @@ def extract_entries(
         "x",
         "-y",
         overwrite_switch,
+        "-snl-",
+        "-snh-",
+        "-spd",
         *(["-bsp1"] if on_progress is not None else []),
         "-sccUTF-8",
         "-scsUTF-8",
@@ -396,6 +442,7 @@ def extract_entries(
     args += ["--", target]
     try:
         _run(args, on_progress=on_progress, cancel=cancel)
+        _rar4_link_files(target, names, out, password, overwrite, cancel)
     finally:
         if listfile is not None and listfile.exists():
             try:
@@ -487,15 +534,18 @@ def test_archive(
     password: str | None = None,
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
+    strict: bool = False,
 ) -> bool:
-    """完整性测试。损坏或密码错误返回 False，不抛异常。"""
+    """Return False on failure unless diagnostic exceptions are requested."""
     target = long_path(archive)
-    args = ["t", "-sccUTF-8", *(_password_switch(password)), "--", target]
+    args = ["t", "-sccUTF-8", "-bsp1", *_password_switch(password), "--", target]
     try:
         _run(args, on_progress=on_progress, cancel=cancel)
     except ArchiveCancelled:
         raise
     except ArchiveError:
+        if strict:
+            raise
         return False
     return True
 

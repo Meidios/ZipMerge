@@ -7,8 +7,10 @@ UI 只需把它放进 QThread 并传入进度回调与取消事件。
 from __future__ import annotations
 
 import os
+from collections import Counter
 import shutil
 import threading
+from zlib import crc32
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -18,9 +20,13 @@ from zipmerge.i18n import tr
 from ..engine import ArchiveCancelled, ArchiveError, create_archive, extract_entries
 from ..util.paths import long_path
 from .conflict import Conflict, ResolveStrategy, resolve_mappings
+from .file_state import OutputState
 from .nodes import NodeKind, TargetNode
 from .plan import Mapping, build_export_plan
 from .session import SourceArchive
+from .verification import Member, verify_candidate, read_member
+from .space import check_layout_space
+from .preflight import PreparedInputs, prepare_inputs
 
 ProgressFn = Callable[[int, str], None]
 
@@ -44,6 +50,10 @@ class ExportOptions:
     overrides: dict[str, ResolveStrategy] = field(default_factory=dict)
     stage_dir: Path | None = None
     clean_stage: bool = True
+    protected_paths: tuple[Path, ...] = ()
+    confirmed: OutputState | None = None
+    prepared: PreparedInputs | None = None
+    revision_valid: Callable[[], bool] | None = None
 
 
 @dataclass
@@ -56,6 +66,7 @@ class ExportResult:
     overwritten: int
     conflicts: list[Conflict]
     mapping: list[Mapping]
+    inputs: PreparedInputs | None = None
 
 
 class ExportFailure(Exception):
@@ -103,9 +114,54 @@ def _ensure_dir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
 
 
-def _copy_disk_file(source: Path, target: Path) -> None:
-    _ensure_dir(target.parent)
-    shutil.copy2(long_path(source), long_path(target))
+def protected_inputs(sources, mappings, options):
+    yield from (Path(path).resolve() for path in options.protected_paths)
+    for source in sources.values():
+        yield source.archive_path.resolve()
+    for item in mappings:
+        ref = item.node.source
+        if ref and ref.disk_path and not item.is_dir:
+            yield Path(ref.disk_path)
+
+
+def place_files(items, raw_root: Path, destination: Path, reporter, emit):
+    copied = {}
+    remaining = Counter((item.source_id, item.node.source.entry_path)
+                        for item in items if item.kind is NodeKind.ARCHIVE_ENTRY)
+    for index, item in enumerate(items):
+        reporter.check_cancelled()
+        ref = item.node.source
+        target = destination / item.target_path
+        _ensure_dir(target.parent)
+        if item.kind is NodeKind.ARCHIVE_ENTRY:
+            key = (ref.source_id, ref.entry_path)
+            source = raw_root / ref.source_id / ref.entry_path
+            remaining[key] -= 1
+            if not source.is_file():
+                raise ExportFailure(tr("源包中缺少条目：{0}", ref.entry_path))
+            if not remaining[key]:
+                os.replace(long_path(source), long_path(target))
+            else:
+                copy_file(source, target, reporter)
+        else:
+            source = Path(ref.disk_path)
+            if not source.is_file():
+                raise ExportFailure(tr("磁盘文件不存在：{0}", source))
+            copied[item.target_path] = copy_file(source, target, reporter)
+        emit(100 * (index + 1) // len(items), tr("正在整理 {0}", item.target_path))
+    return copied
+
+
+def copy_file(source: Path, target: Path, reporter):
+    size = checksum = 0
+    with open(long_path(source), "rb") as reader, open(long_path(target), "xb") as writer:
+        while chunk := reader.read(1024 * 1024):
+            reporter.check_cancelled()
+            writer.write(chunk)
+            size += len(chunk)
+            checksum = crc32(chunk, checksum)
+    shutil.copystat(long_path(source), long_path(target))
+    return Member(size, f"{checksum:08X}")
 
 
 def build_resolution(root: TargetNode, options: ExportOptions):
@@ -123,7 +179,25 @@ def run_export(
 ) -> ExportResult:
     """事务化导出：候选包成功后才原子替换最终文件。"""
     final_path = Path(options.output_path)
-    stage = Path(options.stage_dir) if options.stage_dir else final_path.parent / ".zipmerge-stage"
+    try:
+        confirmed = options.confirmed or OutputState.read(final_path)
+        if options.revision_valid and not options.revision_valid():
+            raise ExportFailure(tr("工作区已变化，请重新确认导出。"))
+        prepared = options.prepared or prepare_inputs(root, sources, cancel)
+        if options.prepared:
+            prepared.check(cancel)
+        mappings = prepared.mappings
+        resolution = resolve_mappings(mappings, options.strategy, options.overrides)
+        inputs = tuple(protected_inputs(sources, mappings, options))
+        protected = confirmed.protected_by(inputs, cancel)
+        if protected:
+            raise ExportFailure(tr("无法覆盖源文件：{0}", protected))
+    except ArchiveCancelled as exc:
+        raise ExportCancelled() from exc
+    except OSError as exc:
+        raise ExportFailure(str(exc)) from exc
+    stage_base = Path(options.stage_dir) if options.stage_dir else final_path.parent / ".zipmerge-stage"
+    stage = stage_base.with_name(f"{stage_base.name}-{uuid4().hex}")
     candidate = final_path.parent / f".{final_path.name}.zipmerge-{uuid4().hex}.tmp"
     inner_options = replace(
         options,
@@ -131,29 +205,52 @@ def run_export(
         stage_dir=stage,
         clean_stage=False,
     )
+    owned_stage = False
     try:
-        result = _run_export_inner(root, sources, inner_options, on_progress, cancel)
+        def warn(message):
+            if on_progress:
+                on_progress(0, message)
+
+        check_layout_space(prepared, resolution.mappings, stage.parent, final_path.parent, warn)
+        stage.mkdir(parents=True)
+        owned_stage = True
+        result = _run_export_inner(resolution, prepared.archives, inner_options, on_progress, cancel)
+        prepared.check(cancel)
+        if options.revision_valid and not options.revision_valid():
+            raise ExportFailure(tr("工作区已变化，请重新确认导出。"))
         if cancel is not None and cancel.is_set():
             raise ExportCancelled()
         try:
             final_path.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(long_path(candidate), long_path(final_path))
+            protected = confirmed.protected_by(inputs, cancel)
+            if protected:
+                raise ExportFailure(tr("无法覆盖源文件：{0}", protected))
+            if cancel is not None and cancel.is_set():
+                raise ExportCancelled()
+            confirmed.commit(candidate, final_path)
         except OSError as exc:
             raise ExportFailure(tr("无法替换目标压缩包：{0}", exc)) from exc
+        result.inputs = prepared
         result.output_path = final_path
+        if on_progress:
+            on_progress(100, tr("导出完成"))
         return result
+    except ArchiveCancelled as exc:
+        raise ExportCancelled() from exc
+    except OSError as exc:
+        raise ExportFailure(str(exc)) from exc
     finally:
         try:
             if candidate.exists():
                 candidate.unlink()
         except OSError:
             pass
-        if options.clean_stage:
+        if options.clean_stage and owned_stage:
             shutil.rmtree(long_path(stage), ignore_errors=True)
 
 
 def _run_export_inner(
-    root: TargetNode,
+    resolution,
     sources: dict[str, SourceArchive],
     options: ExportOptions,
     on_progress: ProgressFn | None = None,
@@ -169,11 +266,6 @@ def _run_export_inner(
 
     # 1) 计划与冲突解决
     reporter.report(0, tr("正在生成导出计划…"))
-    try:
-        mappings = build_export_plan(root, expand_disk_dirs=True)
-    except OSError as exc:
-        raise ExportFailure(str(exc)) from exc
-    resolution = resolve_mappings(mappings, options.strategy, options.overrides)
     final_mappings = resolution.mappings
     reporter.report(_STAGE_PLAN, tr("导出计划完成"))
 
@@ -182,8 +274,6 @@ def _run_export_inner(
 
     # 2) 清空并预建暂存区（含全部目录，保证空目录被保留）
     try:
-        if stage.exists():
-            shutil.rmtree(long_path(stage), ignore_errors=True)
         _ensure_dir(final_root)
         for item in final_mappings:
             if item.is_dir and item.kind is not NodeKind.DISK_DIR:
@@ -215,9 +305,10 @@ def _run_export_inner(
         emit(0, tr("正在提取 {0}…", source.archive_path.name))
         out_dir = raw_root / source_id
         try:
+            source.check_source()
             extract_entries(
                 source.archive_path,
-                [item.node.source.entry_path for item in items if item.node.source],
+                list(dict.fromkeys(item.node.source.entry_path for item in items)),
                 out_dir,
                 password=source.password,
                 on_progress=lambda pct, _text, e=emit, name=source.archive_path.name: e(
@@ -231,39 +322,28 @@ def _run_export_inner(
             raise ExportFailure(
                 tr("提取 {0} 失败：{1}", source.archive_path.name, exc.message), detail=exc.output
             ) from exc
+        source.check_source()
         reporter.check_cancelled()
         emit(100, tr("已提取 {0}", source.archive_path.name))
 
     # 4) 结构落地：raw 中移动 / 改名到 final；磁盘内容直接复制
-    layout_items = archive_items + disk_items
-    total_layout = max(1, len(layout_items))
     emit = reporter.segment(_STAGE_EXTRACT_END, _STAGE_LAYOUT_END)
-    for index, item in enumerate(layout_items):
-        reporter.check_cancelled()
-        target = final_root / item.target_path
-        if item.kind is NodeKind.ARCHIVE_ENTRY:
-            source_ref = item.node.source
-            if source_ref is None or source_ref.source_id is None or source_ref.entry_path is None:
-                continue
-            raw_file = raw_root / source_ref.source_id / source_ref.entry_path
-            if not raw_file.exists():
-                raise ExportFailure(
-                    tr("源包中缺少条目：{0}（{1}）", source_ref.entry_path, item.kind.value)
-                )
-            _ensure_dir(target.parent)
-            if target.exists():
-                target.unlink()
-            os.replace(long_path(raw_file), long_path(target))
-        elif item.kind is NodeKind.DISK_FILE:
-            source_path = Path(item.node.source.disk_path) if item.node.source else None
-            if source_path is None or not source_path.exists():
-                raise ExportFailure(tr("磁盘文件不存在：{0}", source_path))
-            _copy_disk_file(source_path, target)
-        emit(int(100 * (index + 1) / total_layout), tr("正在整理 {0}", item.target_path))
+    expected = place_files(archive_items + disk_items, raw_root, final_root, reporter, emit)
+    for item in final_mappings:
+        if item.is_dir:
+            expected[item.target_path] = None
+        elif item.source_id:
+            entry = sources[item.source_id].entry(item.node.source.entry_path)
+            if not entry:
+                raise ExportFailure(tr("源包中缺少条目：{0}", item.target_path))
+            if entry.crc:
+                expected[item.target_path] = Member(entry.size, entry.crc)
+            else:
+                expected[item.target_path] = read_member(final_root / item.target_path, cancel)
 
     # 5) 打包
     reporter.report(_STAGE_LAYOUT_END, tr("正在打包…"))
-    pack_emit = reporter.segment(_STAGE_LAYOUT_END, 99)
+    pack_emit = reporter.segment(_STAGE_LAYOUT_END, 92)
     output_path = Path(options.output_path)
     _ensure_dir(output_path.parent)
     try:
@@ -282,7 +362,17 @@ def _run_export_inner(
         raise ExportFailure(tr("打包失败：{0}", exc.message), detail=exc.output) from exc
 
     reporter.check_cancelled()
-    reporter.report(100, tr("导出完成"))
+    checking = tr("正在验证压缩包…")
+    reporter.report(92, checking)
+    verify_emit = reporter.segment(92, 98)
+    try:
+        verify_candidate(output_path, expected, password=options.password, cancel=cancel,
+                         progress=lambda percent, _: verify_emit(percent, checking))
+    except ArchiveCancelled as exc:
+        raise ExportCancelled() from exc
+    except ArchiveError as exc:
+        raise ExportFailure(tr("验证失败：{0}", exc), detail=exc.output) from exc
+    reporter.report(99, tr("正在确认输出文件…"))
 
     result = ExportResult(
         output_path=output_path,

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -42,11 +43,16 @@ from ..core import (
     ExportResult,
     MergeSession,
     ResolveStrategy,
-    build_export_plan,
     detect_conflicts,
     run_export,
     unique_output_path,
 )
+from ..core.exporter import protected_inputs
+from ..core.space import check_layout_space
+from ..core.conflict import resolve_mappings
+from ..core.file_state import OutputState, SourceChanged
+from ..core.preflight import prepare_inputs, refresh_inputs, apply_refresh
+from ..engine import ArchiveCancelled
 from . import fmt
 
 #: 整体 / 单项策略的显示名
@@ -247,16 +253,83 @@ class ConflictDialog(QDialog):
         return result
 
 
+class _PrepareWorker(QThread):
+    def __init__(self, task):
+        super().__init__()
+        self.task = task
+        self.cancel = threading.Event()
+        self.result = None
+        self.error = None
+
+    def run(self):
+        try:
+            self.result = self.task(self.cancel)
+        except Exception as exc:
+            self.error = exc
+
+
+def _scan(parent, task):
+    dialog = ProgressDialog(parent if isinstance(parent, QWidget) else None,
+                            title=tr("检查来源"), message=tr("正在扫描文件…"))
+    dialog._bar.setRange(0, 0)
+    worker = _PrepareWorker(task)
+    dialog.cancel_requested.connect(worker.cancel.set)
+    worker.finished.connect(dialog.accept)
+    worker.start()
+    if not worker.wait(50):
+        dialog.exec()
+        worker.wait()
+    dialog.deleteLater()
+    if worker.cancel.is_set():
+        raise ArchiveCancelled(tr("操作已取消"))
+    if worker.error:
+        raise worker.error
+    return worker.result
+
+
 def prepare_options(
     parent: QWidget, session: MergeSession, options: ExportOptions
 ) -> ExportOptions | None:
     """导出前的询问：冲突策略与同名输出文件。用户取消返回 ``None``。"""
+    revision = session.undo.revision
+    options.revision_valid = lambda: session.undo.revision is revision
+
+    def scan(cancel):
+        prepared = prepare_inputs(session.root, session.sources, cancel)
+        return prepared, detect_conflicts(prepared.mappings)
+
     try:
-        mappings = build_export_plan(session.root, expand_disk_dirs=True)
-    except OSError as exc:
+        try:
+            options.prepared, conflicts = _scan(parent, scan)
+        except SourceChanged as exc:
+            if hasattr(parent, "current_tab"):
+                tab = parent.current_tab()
+                tab.export_bar.mark_temporary_archive_stale()
+                tab.preview_panel.clear()
+                tab.preview_panel._cache.clear()
+            changes = {exc.path}
+            updates = _scan(parent, lambda cancel: refresh_inputs(session, cancel, changes))
+            paths = "\n".join(str(path) for path in sorted(changes)[:12])
+            if len(changes) > 12:
+                paths += tr("\n另有 {0} 项", len(changes) - 12)
+            if QMessageBox.question(parent, tr("检查来源"), tr("来源已变化，请重新读取：{0}", "\n" + paths) + "\n" +
+                                    tr("重新读取来源并检查交付清单？")) != QMessageBox.StandardButton.Yes:
+                return None
+            if not options.revision_valid():
+                raise OSError(tr("工作区已变化，请重新确认导出。"))
+            apply_refresh(session, *updates)
+            revision = session.undo.revision
+            if hasattr(parent, "current_tab"):
+                parent.current_tab().source_panel.refresh()
+            options.prepared, conflicts = _scan(parent, scan)
+        if not options.revision_valid():
+            raise OSError(tr("工作区已变化，请重新确认导出。"))
+        mappings = options.prepared.mappings
+    except ArchiveCancelled:
+        return None
+    except Exception as exc:
         QMessageBox.warning(parent, tr("无法导出"), str(exc))
         return None
-    conflicts = detect_conflicts(mappings)
     if conflicts:
         dialog = ConflictDialog(conflicts, parent)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -264,17 +337,57 @@ def prepare_options(
         options.strategy = dialog.strategy()
         options.overrides = dialog.overrides()
 
-    if options.output_path.exists():
-        choice = _ask_existing(parent, options.output_path)
-        if choice is None:
+    if hasattr(parent, "_workspaces"):
+        options.protected_paths = tuple(path for tab in parent._workspaces()
+                                        for path in tab.session.archive_paths)
+    def inspect_output(cancel):
+        state = OutputState.read(options.output_path)
+        inputs = protected_inputs(session.sources, mappings, options)
+        return state, state.protected_by(inputs, cancel)
+
+    while True:
+        try:
+            state, protected = _scan(parent, inspect_output)
+        except ArchiveCancelled:
             return None
+        except OSError as exc:
+            QMessageBox.warning(parent, tr("无法导出"), str(exc))
+            return None
+        if state.file is None and not protected:
+            break
+        choice = _ask_existing(parent, options.output_path, protected=protected)
+        if choice == "overwrite" and not protected:
+            break
         if choice == "bump":
-            new_path, _ = unique_output_path(
-                options.output_path.parent,
-                options.output_path.stem,
-                options.output_path.suffix,
-            )
-            options.output_path = new_path
+            options.output_path, _ = unique_output_path(
+                options.output_path.parent, options.output_path.stem, options.output_path.suffix)
+        elif choice == "save_as":
+            path, _ = QFileDialog.getSaveFileName(
+                parent, tr("另存为"), str(options.output_path), f"*.{options.fmt}",
+                options=QFileDialog.Option.DontConfirmOverwrite)
+            if not path:
+                return None
+            options.output_path = Path(path)
+        else:
+            return None
+    warnings = []
+
+    def estimate(cancel):
+        resolved = resolve_mappings(mappings, options.strategy, options.overrides)
+        stage = options.stage_dir or options.output_path.parent
+        check_layout_space(options.prepared, resolved.mappings, stage, options.output_path.parent, warnings.append)
+
+    try:
+        _scan(parent, estimate)
+    except ArchiveCancelled:
+        return None
+    except OSError as exc:
+        QMessageBox.warning(parent, tr("无法导出"), str(exc))
+        return None
+    if warnings and QMessageBox.question(parent, tr("检查磁盘空间"),
+                                          "\n".join(warnings + [tr("仍要继续吗？")])) != QMessageBox.StandardButton.Yes:
+        return None
+    options.confirmed = state
     return options
 
 
@@ -324,23 +437,27 @@ def run_export_dialog(
     return result  # type: ignore[return-value]
 
 
-def _ask_existing(parent: QWidget, path: Path) -> str | None:
+def _ask_existing(parent: QWidget, path: Path, *, protected: Path | None = None) -> str | None:
     """同名文件已存在时的三选一：递增版本 / 覆盖 / 取消。"""
     box = QMessageBox(parent)
     box.setIcon(QMessageBox.Icon.Question)
     box.setWindowTitle(tr("目标文件已存在"))
     box.setText(tr("{0} 已存在。", path.name))
-    box.setInformativeText(tr("要递增版本号另存，还是直接覆盖？"))
+    box.setInformativeText(tr("无法覆盖源文件：{0}", protected) if protected else
+                           tr("要递增版本号另存，还是直接覆盖？"))
     bump = box.addButton(tr("递增版本号"), QMessageBox.ButtonRole.AcceptRole)
-    overwrite = box.addButton(tr("覆盖"), QMessageBox.ButtonRole.DestructiveRole)
+    if protected:
+        alternate = box.addButton(tr("另存为"), QMessageBox.ButtonRole.ActionRole)
+    else:
+        alternate = box.addButton(tr("覆盖"), QMessageBox.ButtonRole.DestructiveRole)
     box.addButton(tr("取消"), QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(bump)
     box.exec()
     clicked = box.clickedButton()
     if clicked is bump:
         return "bump"
-    if clicked is overwrite:
-        return "overwrite"
+    if clicked is alternate:
+        return "save_as" if protected else "overwrite"
     return None
 
 

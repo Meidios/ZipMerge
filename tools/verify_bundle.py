@@ -98,7 +98,16 @@ REQUIRED_CODECS: tuple[str, ...] = ("Rar", "Rar5")
 
 
 def check_sevenzip(problems: list[str]) -> str:
+    if __package__:
+        from .verify_7zip import verify_files
+    else:
+        from verify_7zip import verify_files
+
     sevenzip = INTERNAL / "vendor" / "7zip" / "7z.exe"
+    failures = verify_files(sevenzip.parent)
+    if failures:
+        problems.extend(failures)
+        return "(版本不匹配)"
     if not sevenzip.is_file():
         return "(缺少 7z.exe)"
     result = subprocess.run(

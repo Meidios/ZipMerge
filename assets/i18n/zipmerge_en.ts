@@ -3020,5 +3020,187 @@ Remove {1} files (about {2})?</translation>
       <source>了解 MEIDIOS 的创作工具和其他作品。</source>
       <translation>Explore creative tools and other work by MEIDIOS.</translation>
     </message>
+    <message>
+      <source>上次退出时有未完成的会话：{0}</source>
+      <translation>Unfinished session from the previous run: {0}</translation>
+    </message>
+    <message>
+      <source>不能将多个来源定位到同一个压缩包。</source>
+      <translation>Choose a separate archive for each source.</translation>
+    </message>
+    <message>
+      <source>丢弃</source>
+      <translation>Discard</translation>
+    </message>
+    <message>
+      <source>丢弃这份恢复记录？</source>
+      <translation>Discard this recovery record?</translation>
+    </message>
+    <message>
+      <source>仍要继续吗？</source>
+      <translation>Continue anyway?</translation>
+    </message>
+    <message>
+      <source>保存恢复记录失败：{0}</source>
+      <translation>Could not save recovery data: {0}</translation>
+    </message>
+    <message>
+      <source>压缩包内出现额外条目：{0}</source>
+      <translation>Unexpected archive entry: {0}</translation>
+    </message>
+    <message>
+      <source>压缩包内有重复路径：{0}</source>
+      <translation>Duplicate archive path: {0}</translation>
+    </message>
+    <message>
+      <source>压缩包内缺少：{0}</source>
+      <translation>Missing archive entries: {0}</translation>
+    </message>
+    <message>
+      <source>压缩包完整性测试失败</source>
+      <translation>Archive integrity test failed</translation>
+    </message>
+    <message>
+      <source>另存为</source>
+      <translation>Save as</translation>
+    </message>
+    <message>
+      <source>工作区已变化，请重新确认导出。</source>
+      <translation>The workspace changed. Confirm the export again.</translation>
+    </message>
+    <message>
+      <source>恢复</source>
+      <translation>Restore</translation>
+    </message>
+    <message>
+      <source>恢复会话</source>
+      <translation>Restore session</translation>
+    </message>
+    <message>
+      <source>恢复前已启用加密。确认改为明文导出？</source>
+      <translation>Encryption was enabled. Export without encryption?</translation>
+    </message>
+    <message>
+      <source>恢复目录不能是链接。</source>
+      <translation>The recovery folder cannot be a link.</translation>
+    </message>
+    <message>
+      <source>恢复记录已损坏。</source>
+      <translation>The recovery record is damaged.</translation>
+    </message>
+    <message>
+      <source>按未压缩大小估算，{0}实际大小取决于压缩率。</source>
+      <translation>Based on the uncompressed size, {0} The actual size depends on compression.</translation>
+    </message>
+    <message>
+      <source>文件大小或校验值不一致：{0}</source>
+      <translation>Size or checksum mismatch: {0}</translation>
+    </message>
+    <message>
+      <source>文件未加密：{0}</source>
+      <translation>File is not encrypted: {0}</translation>
+    </message>
+    <message>
+      <source>无法安全提取：{0}</source>
+      <translation>Cannot safely extract: {0}</translation>
+    </message>
+    <message>
+      <source>无法恢复会话</source>
+      <translation>Could not restore session</translation>
+    </message>
+    <message>
+      <source>无法提取：{0}</source>
+      <translation>Could not extract: {0}</translation>
+    </message>
+    <message>
+      <source>无法查询可用空间：{0}</source>
+      <translation>Could not check free space: {0}</translation>
+    </message>
+    <message>
+      <source>无法覆盖源文件：{0}</source>
+      <translation>Cannot overwrite source file: {0}</translation>
+    </message>
+    <message>
+      <source>无法识别恢复记录的版本。</source>
+      <translation>Unrecognized recovery record version.</translation>
+    </message>
+    <message>
+      <source>暂存目录非空：{0}</source>
+      <translation>Staging folder is not empty: {0}</translation>
+    </message>
+    <message>
+      <source>条目类型不一致：{0}</source>
+      <translation>Entry type mismatch: {0}</translation>
+    </message>
+    <message>
+      <source>来源含有重名条目：{0}</source>
+      <translation>Source contains duplicate entries: {0}</translation>
+    </message>
+    <message>
+      <source>来源已变化，使用当前文件恢复？
+{0}</source>
+      <translation>The source changed. Restore using the current file?
+{0}</translation>
+    </message>
+    <message>
+      <source>来源已变化，请重新读取：{0}</source>
+      <translation>Source changed. Reload it before continuing: {0}</translation>
+    </message>
+    <message>
+      <source>检查来源</source>
+      <translation>Check sources</translation>
+    </message>
+    <message>
+      <source>检查磁盘空间</source>
+      <translation>Check disk space</translation>
+    </message>
+    <message>
+      <source>正在扫描文件…</source>
+      <translation>Scanning files…</translation>
+    </message>
+    <message>
+      <source>正在确认输出文件…</source>
+      <translation>Checking destination…</translation>
+    </message>
+    <message>
+      <source>正在验证压缩包…</source>
+      <translation>Verifying archive…</translation>
+    </message>
+    <message>
+      <source>目标文件已变化，请重新确认：{0}</source>
+      <translation>Destination changed. Confirm again: {0}</translation>
+    </message>
+    <message>
+      <source>磁盘空间不足：{0}。需要 {1} 字节，可用 {2} 字节，缺少 {3} 字节。</source>
+      <translation>Insufficient space at {0}. Required: {1} bytes. Available: {2} bytes. Short by {3} bytes.</translation>
+    </message>
+    <message>
+      <source>稍后处理</source>
+      <translation>Later</translation>
+    </message>
+    <message>
+      <source>请选择非链接的输出文件：{0}</source>
+      <translation>Choose an output file that is not a link: {0}</translation>
+    </message>
+    <message>
+      <source>重新定位：{0}</source>
+      <translation>Locate {0}</translation>
+    </message>
+    <message>
+      <source>重新设置密码…</source>
+      <translation>Set password again…</translation>
+    </message>
+    <message>
+      <source>重新读取来源并检查交付清单？</source>
+      <translation>Reload the sources and check the delivery list again?</translation>
+    </message>
+    <message>
+      <source>验证失败：{0}</source>
+      <translation>Verification failed: {0}</translation>
+    </message>
+    <message>
+      <source>无法确认文件身份，请另存为：{0}</source>
+      <translation>Cannot verify file identity. Save as a different file: {0}</translation>
+    </message>
   </context>
 </TS>

@@ -127,6 +127,15 @@ class TreeShortcutTests(unittest.TestCase):
                 self.w._close_tab(0)
             self.assertTrue(path.is_dir())
 
+    def test_copy_folder_with_repeated_member(self):
+        self.tab.session.paste([self.file], self.wrapper)
+        self.app.processEvents()
+        with patch("zipmerge.ui.drag_export.QStandardPaths.writableLocation", return_value=str(self.d/"cache")):
+            self.select(self.wrapper)
+            self.chord(Qt.Key.Key_C)
+            path = Path(self.app.clipboard().mimeData().urls()[0].toLocalFile())
+            self.assertEqual((path/self.file.name).read_bytes(), (path/"对白"/self.file.name).read_bytes())
+
     def test_flat_source_list_copies_original_archive(self):
         panel = self.tab.source_panel
         panel.view.setFocus()

@@ -9,6 +9,7 @@ from zipmerge.i18n import tr
 from ..engine import ArchiveEntry
 from ..util.paths import sanitize_filename
 from .nodes import NodeKind, SourceRef, TargetNode
+from .file_state import start_scan
 
 
 def archive_display_name(archive_path: str | Path) -> str:
@@ -115,12 +116,12 @@ class DiskImport:
     skipped: list[str]
 
 
-def build_disk_nodes(paths: list[str | Path]) -> DiskImport:
+def build_disk_nodes(paths: list[str | Path], *, cancel=None) -> DiskImport:
     """把磁盘散文件 / 文件夹构造成目标树节点。"""
     nodes: list[TargetNode] = []
     skipped: list[str] = []
     for raw in paths:
-        path = Path(raw)
+        path = Path(raw).absolute()
         if not path.exists():
             skipped.append(str(path))
             continue
@@ -130,7 +131,8 @@ def build_disk_nodes(paths: list[str | Path]) -> DiskImport:
                     name=sanitize_filename(path.name) or path.name,
                     is_dir=True,
                     kind=NodeKind.DISK_DIR,
-                    source=SourceRef(kind=NodeKind.DISK_DIR, disk_path=str(path)),
+                    source=SourceRef(kind=NodeKind.DISK_DIR, disk_path=str(path),
+                                     baseline=start_scan(path, True, cancel)),
                 )
             )
         else:
@@ -139,7 +141,8 @@ def build_disk_nodes(paths: list[str | Path]) -> DiskImport:
                     name=sanitize_filename(path.name) or path.name,
                     is_dir=False,
                     kind=NodeKind.DISK_FILE,
-                    source=SourceRef(kind=NodeKind.DISK_FILE, disk_path=str(path)),
+                    source=SourceRef(kind=NodeKind.DISK_FILE, disk_path=str(path),
+                                     baseline=start_scan(path, False)),
                 )
             )
     return DiskImport(nodes=nodes, skipped=skipped)

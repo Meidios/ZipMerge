@@ -134,6 +134,9 @@ class NativeDragTests(unittest.TestCase):
             run.assert_called_once()
 
     def test_real_windows_shell_copies_first_delayed_hdrop_and_content(self):
+        from zipmerge.core import MergeSession, MaterializeRequest, build_target_drag_root, materialize_directory
+        from zipmerge.engine import create_archive
+
         n = self.n
         # IFileOperation is the native Shell copy engine also used by Explorer.
         def guid(value):
@@ -153,14 +156,21 @@ class NativeDragTests(unittest.TestCase):
         n.shell.SHCreateItemFromParsingName.argtypes = [n.W.LPCWSTR, n.PTR, n.PTR, C.POINTER(n.PTR)]
         n.shell.SHCreateItemFromParsingName(str(target), None, C.byref(item_iid), C.byref(shell_item))
         self.addCleanup(n.com_method(shell_item, 2, n.W.ULONG), shell_item)
-        source = self.root / "物化目录"
-        prepare = mock.Mock()
-        def materialize():
-            (source / "子目录" / "空目录").mkdir(parents=True)
-            (source / "中文音效.txt").write_bytes(bytes(range(256)) * 5)
-            (source / "子目录" / "更多.bin").write_bytes(b"nested")
-            return (source,)
-        prepare.side_effect = materialize
+        source = self.root / "素材"
+        (source / "子目录" / "空目录").mkdir(parents=True)
+        audio = source / "中文音效.wav"
+        audio.write_bytes(bytes(range(256)) * 5)
+        (source / "子目录" / "更多.bin").write_bytes(b"nested")
+        archive = self.root / "中文交付.zip"
+        create_archive(archive, "zip", source)
+        session = MergeSession(temp_root=self.root / "sessions")
+        self.addCleanup(session.close)
+        wrapper = session.import_archive(archive)
+        sample = next(node for node in wrapper.children if node.name == audio.name)
+        copied = session.new_folder(wrapper, "试听")
+        session.paste([sample], copied)
+        request = MaterializeRequest(build_target_drag_root([wrapper]), session.sources, self.root / "暂存")
+        prepare = mock.Mock(side_effect=lambda: materialize_directory(request).paths)
         obj = self.object(prepare)
         copy = n.com_method(operation, 17, n.HRESULT, n.PTR, n.PTR)
         self.assertEqual(copy(operation, obj.pointer, shell_item), 0)
@@ -170,5 +180,8 @@ class NativeDragTests(unittest.TestCase):
         n.com_method(operation, 22, n.HRESULT, C.POINTER(n.W.BOOL))(operation, C.byref(aborted))
         self.assertFalse(aborted.value)
         prepare.assert_called_once()
-        self.assertEqual(snapshot(target / source.name), snapshot(source))
-        self.assertTrue((target / source.name / "子目录" / "空目录").is_dir())
+        received = target / wrapper.name
+        self.assertEqual(snapshot(received), snapshot(request.destination / wrapper.name))
+        self.assertEqual((received / audio.name).read_bytes(), audio.read_bytes())
+        self.assertEqual((received / "试听" / audio.name).read_bytes(), audio.read_bytes())
+        self.assertTrue((received / "子目录" / "空目录").is_dir())

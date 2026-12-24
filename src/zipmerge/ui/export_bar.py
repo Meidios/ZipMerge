@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import json
-import os
 from threading import Event
 from pathlib import Path
 
@@ -35,7 +34,9 @@ from PySide6.QtWidgets import (
 
 from zipmerge.i18n import tr
 from .design.widgets import WrappingRow
+from ..core.file_state import await_scan, scan_disk
 from ..core.nodes import NodeKind
+from ..engine import ArchiveCancelled
 from ..core import (
     DEFAULT_TEMPLATE,
     TEMPLATE_FIELDS,
@@ -233,7 +234,7 @@ class _VersionItems(QStandardItemModel):
 
 
 class _EstimateResult(QObject):
-    ready = Signal(object, int, object)
+    ready = Signal(object, int, object, str)
 
 
 class _DiskEstimate(QRunnable):
@@ -250,27 +251,21 @@ class _DiskEstimate(QRunnable):
         for ref in self.refs:
             if self.cancelled.is_set():
                 return
-            path = Path(ref.disk_path)
-            if ref.kind is NodeKind.DISK_FILE:
-                try:
-                    size += path.stat().st_size
-                except OSError:
-                    pass
-                continue
-            for base, _, files in os.walk(path):
-                if self.cancelled.is_set():
-                    return
-                for name in files:
-                    if self.cancelled.is_set():
-                        return
-                    child = Path(base) / name
-                    try:
-                        if not child.is_symlink():
-                            size += child.stat().st_size
-                            count += 1
-                    except OSError:
-                        continue
-        self.result.ready.emit(self.cancelled, count, size)
+            try:
+                directory = ref.kind is NodeKind.DISK_DIR
+                if ref.baseline is None:
+                    snapshot = scan_disk(Path(ref.disk_path), directory, self.cancelled)
+                else:
+                    snapshot = await_scan(ref.baseline, self.cancelled)
+                size += sum(state.size for state in snapshot.files.values())
+                if directory:
+                    count += len(snapshot.files)
+            except ArchiveCancelled:
+                return
+            except OSError as exc:
+                self.result.ready.emit(self.cancelled, 0, 0, str(exc))
+                return
+        self.result.ready.emit(self.cancelled, count, size, "")
 
 
 class ExportDraft:
@@ -325,8 +320,10 @@ class ExportBar(QWidget):
         self._scan_timer.timeout.connect(self._scan_disk)
         self._estimating = False
         self._estimated_size = 0
+        self._estimate_error = ""
         self._estimated_file_count = 0
         self._output_password = ""
+        self._needs_password = False
         self._encryption_revision = 0
 
         self._template = str(settings.value(KEY_NAMING_TEMPLATE, DEFAULT_TEMPLATE) or DEFAULT_TEMPLATE)
@@ -583,6 +580,39 @@ class ExportBar(QWidget):
         if self.isVisible():
             fade_in(self._temporary_card, COMFORTABLE.duration_panel)
 
+    def recovery_draft(self):
+        draft = {
+            KEY_NAMING_PROJECT: self._project_edit.text(),
+            KEY_NAMING_REQUIREMENT: self._requirement_edit.text(),
+            KEY_NAMING_CONTENT: self._content_edit.text(),
+            KEY_ACTIVE_TEMPLATE: self._settings.value(KEY_ACTIVE_TEMPLATE, ""),
+            KEY_OUTPUT_DIR_AUTO: self._output_dir_auto(),
+        }
+        draft[KEY_OUTPUT_DIR] = self._dir_edit.text()
+        draft[KEY_OUTPUT_FORMAT] = self._format_combo.currentData()
+        draft[KEY_OUTPUT_LEVEL] = self._level_combo.currentData()
+        draft[KEY_NAMING_TEMPLATE] = self._template
+        draft[KEY_NAMING_VERSION_MODE] = self._version_mode()
+        draft[KEY_NAMING_VERSION] = self._version_value()
+        draft[KEY_NAMING_DATE_MODE] = "today" if self._date_toggle.isChecked() else "off"
+        return draft, bool(self._output_password or self._needs_password)
+
+    def restore_draft(self, draft, encrypted):
+        self._needs_password = encrypted
+        if encrypted:
+            self._password_button.setText(tr("重新设置密码…"))
+        self._content_edited = True
+        for key in self._settings.values:
+            value = draft.get(key)
+            if isinstance(value, (str, int, bool)):
+                self._settings.set_value(key, value)
+        self.reload_settings()
+
+    def _confirm_encryption(self):
+        if self._needs_password:
+            self._prompt_output_password()
+        return not self._needs_password
+
     def draft_signature(self):
         return (self.target_path(), self._format_combo.currentData(),
                 self._level_combo.currentData(), self._encryption_revision)
@@ -608,6 +638,7 @@ class ExportBar(QWidget):
         self._export_button.setEnabled(self.session.has_content)
         self._temporary_button.setEnabled(self.session.has_content)
         self._estimated_file_count = summary.files
+        self._estimate_error = ""
         self._estimated_size = summary.archive_bytes
         self._estimating = bool(summary.disk)
         if self._estimating:
@@ -625,10 +656,11 @@ class ExportBar(QWidget):
         task.result.ready.connect(self._disk_estimated, Qt.ConnectionType.QueuedConnection)
         QThreadPool.globalInstance().start(task)
 
-    def _disk_estimated(self, token, count, size):
+    def _disk_estimated(self, token, count, size, error=""):
         if token is not self._scan_cancel or token.is_set():
             return
         self._estimated_file_count += count
+        self._estimate_error = error
         self._estimated_size += size
         self._estimating = False
         self._update_preview()
@@ -1077,6 +1109,12 @@ class ExportBar(QWidget):
             if confirm != password:
                 QMessageBox.warning(self, tr("密码不一致"), tr("两次输入的输出密码不一致。"))
                 return
+        if self._needs_password and not password:
+            if QMessageBox.question(self, tr("设置输出密码"), tr("恢复前已启用加密。确认改为明文导出？"),
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+        self._needs_password = False
         if password != self._output_password:
             self._encryption_revision += 1
         self._output_password = password
@@ -1098,6 +1136,8 @@ class ExportBar(QWidget):
         ]
         if self._estimating:
             pieces = [tr("正在统计文件…")]
+        elif self._estimate_error:
+            pieces = [self._estimate_error]
         self._path_field.set_estimate(pieces[0] if self.session.has_content else "")
         exists = target.exists()
         if exists:
@@ -1120,6 +1160,8 @@ class ExportBar(QWidget):
         except OSError as exc:
             QMessageBox.warning(self, tr("输出目录不可用"), tr("无法创建输出文件夹：\n{0}", exc))
             return
+        if not self._confirm_encryption():
+            return
         self.export_requested.emit(self.build_options())
         self._update_preview()
 
@@ -1129,4 +1171,5 @@ class ExportBar(QWidget):
         if not self.session.has_content:
             QMessageBox.information(self, tr("还不能生成"), tr("目标结构还是空的，先从源包拖入要交付的内容。"))
             return
-        self.temporary_export_requested.emit()
+        if self._confirm_encryption():
+            self.temporary_export_requested.emit()

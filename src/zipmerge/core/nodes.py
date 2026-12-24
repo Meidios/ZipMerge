@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import itertools
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Iterator
@@ -43,6 +44,7 @@ class SourceRef:
     entry_path: str | None = None  # 包内路径（反斜杠）
     disk_path: str | None = None  # 磁盘路径（散文件或文件夹）
     archive_size: int = 0
+    baseline: Future | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)

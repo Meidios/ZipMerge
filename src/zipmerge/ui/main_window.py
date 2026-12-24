@@ -71,6 +71,7 @@ from .design.icons import caption_icon, settings_icon
 from .design.menus import CaptionMenuBar
 from .design.motion import drop_feedback, fade_in, panel_transition
 from .export_runner import run_export_dialog
+from .recovery import SessionRecovery
 from .drag_export import is_internal_drag
 from .preview_panel import PreviewPanel
 from .preview_volume import PreviewVolume
@@ -311,10 +312,13 @@ class WorkspaceTab(QWidget):
             tabs.setTabToolTip(index, name + "\n" + str(self.export_bar.target_path()))
 
     def _run_export(self, options) -> None:
-        revision, draft = self.session.undo.revision, self.export_bar.draft_signature()
+        draft = self.export_bar.draft_signature()
         if run_export_dialog(self.window(), self.session, options) is not None:
-            self._exported_revision, self._exported_draft = revision, draft
+            if options.revision_valid and not options.revision_valid():
+                return
+            self._exported_revision, self._exported_draft = self.session.undo.revision, draft
             self._update_label()
+            self.changed.emit(self)
 
     def _run_temporary_export(self) -> None:
         candidate: Path | None = None
@@ -339,6 +343,7 @@ class WorkspaceTab(QWidget):
             QMessageBox.warning(self.window(), tr("临时包生成失败"), tr("无法保存临时压缩包：\n{0}", exc))
             return
         self.export_bar.set_temporary_archive(result.output_path)
+        self.export_bar._temporary_card.inputs = getattr(result, "inputs", None)
 
 
 class _SessionStatusBar(QStatusBar):
@@ -353,7 +358,8 @@ class _SessionStatusBar(QStatusBar):
 class MainWindow(QMainWindow):
     """应用主窗口。"""
 
-    def __init__(self, settings: Settings | None = None, theme: ThemeService | None = None, parent=None) -> None:
+    def __init__(self, settings: Settings | None = None, theme: ThemeService | None = None, parent=None,
+                 *, recovery=False, recovery_dir=None) -> None:
         super().__init__(parent)
         register_fonts()
         self.setWindowTitle("ZipMerge")
@@ -371,6 +377,7 @@ class MainWindow(QMainWindow):
             "preview": self.settings.value(KEY_PREVIEW_PANEL_VISIBLE, True, type=bool),
         }
 
+        self.recovery = SessionRecovery(self, recovery_dir) if recovery else None
         self._session_number = 0
         self._tabs = QTabWidget(self)
         self._tabs.setObjectName("sessions")
@@ -465,10 +472,10 @@ class MainWindow(QMainWindow):
         tab.source_panel.add_archives(paths)
         event.acceptProposedAction()
 
-    def new_tab(self) -> WorkspaceTab:
+    def new_tab(self, *, session=None, recovery_key=None) -> WorkspaceTab:
         self._session_number += 1
         name = tr("会话 {0}", self._session_number)
-        session = MergeSession(name=name, temp_root=self._temp_root)
+        session = session or MergeSession(name=name, temp_root=self._temp_root)
         tab = WorkspaceTab(session, self.settings, self, volume=self._preview_volume)
         self.shortcuts.apply_tab(tab)
         # 新标签在首次应用主题后创建，需要显式同步当前调色板。
@@ -486,6 +493,8 @@ class MainWindow(QMainWindow):
             close.setMinimumWidth(COMFORTABLE.session_close_width)
         self._tabs.setCurrentWidget(tab)
         self._apply_panel_visibility(tab)
+        if self.recovery:
+            self.recovery.attach(tab, recovery_key)
         self._sync_actions()
         return tab
 
@@ -535,10 +544,13 @@ class MainWindow(QMainWindow):
         tab = self._tabs.widget(index)
         if tab is None or not self._confirm_close([tab]):
             return
+        if self.recovery:
+            self.recovery.finish(tab)
         self._tabs.removeTab(self._tabs.indexOf(tab))
         if isinstance(tab, WorkspaceTab):
             tab.session.on_change = None
             tab.session.on_undo_change = None
+            tab.session.stop_import_scans()
             tab.export_bar.stop_estimate()
             tab.preview_panel.shutdown()
             tab.session.clear_temporary_archives()
@@ -1188,6 +1200,10 @@ class MainWindow(QMainWindow):
         if not self._closing_for_update and not self._confirm_close(self._workspaces()):
             event.ignore()
             return
+        if self.recovery and not self.recovery.closed:
+            for tab in self._workspaces():
+                self.recovery.finish(tab)
+            self.recovery.shutdown()
         self.updates.shutdown()
         self._save_window_layout()
         for index in range(self._tabs.count()):
@@ -1195,6 +1211,7 @@ class MainWindow(QMainWindow):
             if isinstance(tab, WorkspaceTab):
                 tab.session.on_change = None
                 tab.session.on_undo_change = None
+                tab.session.stop_import_scans()
                 tab.export_bar.stop_estimate()
                 tab.preview_panel.shutdown()
                 tab.session.clear_temporary_archives()

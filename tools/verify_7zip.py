@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -16,7 +18,23 @@ REQUIRED_FORMATS = ("zip", "7z", "tar", "gzip", "bzip2", "xz")
 REQUIRED_CODECS = ("Rar", "Rar5")
 
 
+def verify_files(folder: Path) -> list[str]:
+    manifest = json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))
+    asset = next(a for a in manifest["assets"] if a.get("unpack") == "vendor/7zip")
+    failures = []
+    for filename in asset["include"]:
+        path = folder / filename
+        expected = asset["file_sha256"][filename]
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            failures.append(f"7-Zip 文件缺失或版本不匹配：{filename}")
+    return failures
+
+
 def main() -> int:
+    failures = verify_files(SEVENZIP.parent)
+    if failures:
+        print("\n".join(failures), file=sys.stderr)
+        return 1
     if not SEVENZIP.exists():
         print(f"缺少 {SEVENZIP.relative_to(ROOT)}，先运行 tools/fetch_vendor.py", file=sys.stderr)
         return 1

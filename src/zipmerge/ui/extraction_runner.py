@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from zipmerge.i18n import tr
+from ..core.space import check_space
 from .design.widgets import TaskProgress
 from .design.fonts import tabular_font
 from ..core import ExtractionConflicts, ExtractionJob, ExtractionPlan, OverwriteMode, inspect_extraction_conflicts
@@ -99,6 +100,11 @@ class ExtractionWorker(QThread):
                         self.details.emit(min(overall, 99), int(match[1] or 0), match[3] or "")
 
                 self.progress.emit(int(index * 100 / total), tr("正在解压 {0}…", job.archive_name))
+                # Existing files may be skipped or reclaimed by 7-Zip.
+                uncertain = self._existing_count > 0
+                check_space([(job.output_dir, 0 if uncertain else job.total_size,
+                              job.total_size if uncertain else 0)],
+                            lambda msg: self.progress.emit(int(index * 100 / total), msg))
                 extract_entries(
                     job.archive_path,
                     job.paths,
@@ -117,6 +123,9 @@ class ExtractionWorker(QThread):
                 if exc.hint:
                     message += f"（{exc.hint}）"
                 self.failed.emit(message, exc.output, True)
+            return
+        except OSError as exc:
+            self.failed.emit(str(exc), "", True)
             return
         except Exception as exc:  # 防止线程异常静默丢失
             self.failed.emit(tr("解压时发生未预期错误：{0}", exc), "", True)

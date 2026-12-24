@@ -43,6 +43,15 @@ class MaterializeTests(unittest.TestCase):
         self.assertTrue((result.destination / "空目录").is_dir())
         self.assertEqual({path.name for path in result.paths}, {"改名.txt", "空目录"})
 
+    def test_occupied_destination_keeps_unrelated_files(self):
+        folder = self.session.new_folder(self.session.root, "目录")
+        existing = self.tmp / "用户文件.txt"
+        existing.write_bytes(b"keep")
+        request = MaterializeRequest(build_target_drag_root([folder]), {}, self.tmp)
+        with self.assertRaises(ExportFailure):
+            materialize_directory(request)
+        self.assertEqual(existing.read_bytes(), b"keep")
+
     def test_archive_folder_preserves_selected_structure(self) -> None:
         source_dir = self.tmp / "source"
         (source_dir / "SFX").mkdir(parents=True)
