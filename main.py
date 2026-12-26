@@ -146,6 +146,8 @@ def _run_extract_here(paths: list[str], settings: Settings) -> int:
 
 def _dispatch_request(window: MainWindow, request: Request) -> None:
     """把单实例请求落到窗口：open 挂源包，addToSession 写目标树。"""
+    if request.paths:
+        window.interrupt_update()
     tab = window.current_tab() or window.new_tab()
     if request.action == ACTION_ADD_TO_SESSION:
         tab.target_panel.import_disk_paths(list(request.paths))

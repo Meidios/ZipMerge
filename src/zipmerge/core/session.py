@@ -5,11 +5,11 @@ from __future__ import annotations
 import tempfile
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from zipmerge.i18n import tr
-from ..engine import ArchiveEntry, ArchiveListing, list_with_info
+from ..engine import ArchiveCancelled, ArchiveEntry, ArchiveListing, list_with_info
 from ..util.paths import normalize_entry_path, sanitize_filename
 from ..util.delivery_log import delivery_log
 from ..util.tempdir import create_session_dir, default_root, remove_dir
@@ -24,7 +24,7 @@ from .imports import (
 )
 from .nodes import NodeKind, SourceRef, TargetNode, new_root, validate_name
 from .undo import UndoStack
-from .file_state import FileState, SourceChanged
+from .file_state import FileState, SourceChanged, start_scan
 
 
 @dataclass
@@ -108,6 +108,24 @@ class MergeSession:
 
     def stop_import_scans(self) -> None:
         self._scan_cancel.set()
+
+    def resume_import_scans(self) -> None:
+        """Requeue only interrupted baselines after cancelling an update."""
+        if not self._scan_cancel.is_set():
+            return
+        self._scan_cancel = threading.Event()
+        resumed = {}
+        for node in self.root.walk(False):
+            ref = node.source
+            if not ref or ref.kind != NodeKind.DISK_DIR or not ref.baseline:
+                continue
+            future = ref.baseline
+            if future.done() and not future.cancelled() and not isinstance(future.exception(), ArchiveCancelled):
+                continue
+            if future not in resumed:
+                resumed[future] = start_scan(Path(ref.disk_path), True, self._scan_cancel)
+            node.source = replace(ref, baseline=resumed[future])
+            node._invalidate_summary()
 
     def close(self) -> None:
         """清理本会话的临时目录。"""

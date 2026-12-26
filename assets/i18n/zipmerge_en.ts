@@ -2897,6 +2897,10 @@ Remove {1} files (about {2})?</translation>
       <translation>You can keep working during the download. Once verified, you can install now or later.</translation>
     </message>
     <message>
+      <source>下载期间可继续工作。校验完成后，点击「重启更新」进入安装流程。</source>
+      <translation>You can keep working during the download. After verification, choose Restart &amp; Update to begin installation.</translation>
+    </message>
+    <message>
       <source>立即下载</source>
       <translation>Download now</translation>
     </message>
@@ -2979,6 +2983,10 @@ Remove {1} files (about {2})?</translation>
     <message>
       <source>Meidios 签名更新 · Windows x64 · 正式版</source>
       <translation>Meidios signed updates · Windows x64 · Stable</translation>
+    </message>
+    <message>
+      <source>大小：{0}</source>
+      <translation>Size: {0}</translation>
     </message>
     <message>
       <source>此版本未配置有效的签名更新源，在线更新已停用。</source>
@@ -3201,6 +3209,98 @@ Remove {1} files (about {2})?</translation>
     <message>
       <source>无法确认文件身份，请另存为：{0}</source>
       <translation>Cannot verify file identity. Save as a different file: {0}</translation>
+    </message>
+    <message>
+      <source>一键更新仅适用于已安装的 Windows 版本。</source>
+      <translation>One-click updates require an installed Windows copy of ZipMerge.</translation>
+    </message>
+    <message>
+      <source>保存工作区或停止任务超时，已中止更新。</source>
+      <translation>Saving your workspace or stopping tasks timed out. The update was stopped.</translation>
+    </message>
+    <message>
+      <source>工作区已变化，请重新确认关闭。</source>
+      <translation>Your workspace changed. Please confirm closing again.</translation>
+    </message>
+    <message>
+      <source>工作区恢复不可用，已中止更新。</source>
+      <translation>Workspace recovery is unavailable. The update was stopped.</translation>
+    </message>
+    <message>
+      <source>已检查的来源没有新版。{0}</source>
+      <translation>No newer version was found on the available source. {0}</translation>
+    </message>
+    <message>
+      <source>开始更新将关闭设置，未保存的设置会丢失。</source>
+      <translation>Updating closes Settings and discards unsaved preferences.</translation>
+    </message>
+    <message>
+      <source>无法保存更新恢复状态。</source>
+      <translation>Could not save the recovery state for this update.</translation>
+    </message>
+    <message>
+      <source>无法启动更新助手：{0}</source>
+      <translation>Could not start the updater. {0}</translation>
+    </message>
+    <message>
+      <source>无法完成更新准备：{0}</source>
+      <translation>Could not prepare the update. {0}</translation>
+    </message>
+    <message>
+      <source>无法定位更新缓存目录。</source>
+      <translation>Could not locate the update cache.</translation>
+    </message>
+    <message>
+      <source>更新助手已退出。</source>
+      <translation>The updater exited.</translation>
+    </message>
+    <message>
+      <source>更新助手未就绪，请检查安装位置和安装包。</source>
+      <translation>The updater could not start. Check the installation folder and installer.</translation>
+    </message>
+    <message>
+      <source>更新已取消。</source>
+      <translation>Update canceled.</translation>
+    </message>
+    <message>
+      <source>更新来源已更改，请重新检查。</source>
+      <translation>The update source changed. Check again.</translation>
+    </message>
+    <message>
+      <source>查看更新</source>
+      <translation>View update</translation>
+    </message>
+    <message>
+      <source>校验完成后将自动保存工作区、停止当前任务并重启安装。加密内容需重新输入密码。</source>
+      <translation>After verification, ZipMerge will save your workspace, stop running tasks and restart to install the update. Encrypted content will require your password again.</translation>
+    </message>
+    <message>
+      <source>正在保存工作区…</source>
+      <translation>Saving workspace…</translation>
+    </message>
+    <message>
+      <source>正在停止后台任务并重启…</source>
+      <translation>Stopping background tasks and restarting…</translation>
+    </message>
+    <message>
+      <source>正在重启并安装更新…</source>
+      <translation>Restarting and installing the update…</translation>
+    </message>
+    <message>
+      <source>立即更新</source>
+      <translation>Update now</translation>
+    </message>
+    <message>
+      <source>请先关闭当前对话框，再重启更新。</source>
+      <translation>Close the current dialog before restarting to update.</translation>
+    </message>
+    <message>
+      <source>部分来源检查失败：{0}</source>
+      <translation>Some sources could not be checked. {0}</translation>
+    </message>
+    <message>
+      <source>上次更新未完成，已保留安装包，可重新检查更新。</source>
+      <translation>The last update did not finish. The installer was kept for another attempt.</translation>
     </message>
   </context>
 </TS>

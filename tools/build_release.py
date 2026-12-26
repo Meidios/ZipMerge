@@ -125,7 +125,21 @@ def clean_previous() -> None:
             print(f"已清理 {target.relative_to(ROOT)}")
 
 
+def build_helper() -> None:
+    work = WORK / "updater"
+    work.mkdir(parents=True, exist_ok=True)
+    command = [
+        sys.executable, "-m", "PyInstaller", "--onefile", "--console", "--noconfirm",
+        "--name", "ZipMergeUpdater", "--paths", str(SRC), "--distpath", str(work),
+        "--workpath", str(work / "work"), "--specpath", str(work), "--log-level=WARN",
+        "--version-file", str(VERSION_INFO), "--exclude-module", "PySide6",
+        "--exclude-module", "PIL", str(ROOT / "tools" / "update_helper.py"),
+    ]
+    subprocess.run(command, cwd=ROOT, env=sanitized_env(), check=True)
+
+
 def build_bundle() -> None:
+    build_helper()
     if run([str(ROOT / "native" / "shell" / "build.cmd")]) != 0:
         raise SystemExit("Could not build the Explorer compression command")
     code = run(

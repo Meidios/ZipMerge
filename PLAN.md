@@ -1,8 +1,8 @@
 # ZipMerge 开发方案
 
 > 多压缩包合并工作台 · Windows 桌面工具
-> 当前规格为 0.1.30，修复通过 HTTP 代理从腾讯云下载更新时的停收问题。源码采用 MIT 许可证，中英文使用说明见 README.md 和 README.en.md。
-> 最后更新于 2026-12-24
+> 当前规格为 0.1.31，支持 Windows 安装版一键更新和工作区恢复，修复解压进度窗崩溃及波形预览退出卡死。源码采用 MIT 许可证，中英文使用说明见 README.md 和 README.en.md。
+> 最后更新于 2026-12-27
 
 ---
 
@@ -62,7 +62,7 @@ Bandizip / 7-Zip / WinRAR 均以「单个压缩包」为中心组织交互，多
 | 自定义后缀 | 完全系统级注册 |
 | 右键菜单 | 根据所选文件类型和数量显示操作（见 8.3） |
 | Win11 新式右键菜单 | 不做，只做经典菜单 |
-| 升级方式 | 检查 GitHub 正式版，由用户选择是否打开已校验的安装包进行覆盖安装 |
+| 升级方式 | 腾讯云与 GitHub 双源签名更新。从 0.1.31 起，Windows 安装版在用户确认一次后自动校验、保存工作区、停止任务、安装、重启和恢复 |
 | 注册逻辑归属 | 程序内统一管理，安装器不写注册表 |
 | 设置范围 | 系统集成 / 临时目录 / 常规 / 预览 / 密码 五组 |
 
@@ -311,7 +311,7 @@ The waveform ruler uses decoded duration and available label width. Stereo lanes
 - 支持从源包列表把完整压缩包拖入目标树；包内文件 / 文件夹在目标结构树中整理；
 - 支持资源管理器拖入散文件与整个文件夹。
 - 拖放落点覆盖整个窗口与源包面板，一次可拖入多个压缩包；
-- 「添加压缩包」对话框从上次使用的目录开始（`import/last_dir`）。
+- 「添加压缩包」对话框从上次使用的目录开始（`import/last_dir`）。读取目录期间，Esc、关闭窗口和点击取消都请求中止。工作线程结束后再关闭并释放进度窗。
 
 **Direct drag export:** Windows tree drags use a small standard-library `IDataObject` / `IDropSource` adapter around native OLE `DoDragDrop`. Private `application/x-zipmerge-*` formats preserve existing in-app source import and target-node movement. `QueryGetData` and `EnumFormatEtc` only describe supported formats; they never extract files. The first actual `GetData(CF_HDROP)` request materializes the complete selection through the existing cancellable worker and returns a UTF-16 file list only after success. No empty placeholder files, cursor polling or early incomplete URL list is exposed. The progress window is nonmodal and does not activate; the source window is disabled during preparation and restored afterward. Reentrant or failed/cancelled requests return failure instead of incomplete paths. Windows supplies the format enumerator and Shell copy engine. Only Copy is offered to external consumers; private target-tree payloads retain their existing move behavior. Successful files remain in session `drag-exports/generation-*` directories and identical selections reuse the cache until session close. Whole source archives retain their wrapper; partial selections retain their selected structure; cross-source names use `_2` / `_3`; target selections use the current visible names. Non-Windows/offscreen Qt uses lazy complete URLs without placeholders. Native Shell copy and ABI regressions passed; the user also confirmed a fresh-session first external drop succeeds with complete content. Exhaustive Explorer folder/desktop target combinations remain outside the verified coverage.
 
@@ -484,6 +484,8 @@ Explorer Add to Current Merge Session: register `ZipMerge.AddToSession` under bo
 
 同一个解压窗口从读取压缩包目录开始显示。读目录与检查目标路径在后台执行，可取消。计划直接使用包内清单，按目录缓存路径状态。开始解压后显示 7-Zip 报告的百分比、已处理条目数及当前条目。文件数、总大小和压缩包大小来自清单，已处理大小、平均速度及剩余时间按百分比估算。使用内置 7-Zip 的默认 CPU 线程分配。
 
+右键解压的每次任务在返回前，须等待本次工作线程退出，在界面线程销毁本次进度窗及进度条动画。成功、跳过、取消、预检失败和坏包报错都遵循这个顺序。清理不得提前派发其他窗口的延迟销毁事件。
+
 右键菜单的 `Icon` 指向随包分发的应用图标 `assets/icons/ZipMerge.ico`（绝对路径），仅在 ico 缺失时回退到 exe；ProgID `DefaultIcon` 独立指向 `assets/icons/ZipMergeArchive.ico`。源码运行时 exe 是 python.exe，直接指向它只会显示 Python 的图标。
 
 ### 8.4 单实例机制
@@ -585,20 +587,42 @@ Conflict(target_path, existing, incoming)
 
 **Interface language (0.1.11+).** Settings → General defaults to the Windows display language preference list. Match Simplified Chinese, Traditional Chinese (including Taiwan, Hong Kong and Macao), or English; use English if none match. An explicit selection overrides Windows on the next launch. Translate application text and Qt standard buttons; preserve user filenames, archive contents, passwords and naming-template tokens. The installer has its own language settings.
 
-**Help and release history (0.1.15+).** Help contains a usage guide, update actions, an offline release history and a dedicated About dialog with the version, author and official project link. The update offer displays the GitHub release body before download. On the first primary GUI launch after a version increase, show the current version’s bundled notes once, independently of the network or auto-check preference. Setup reads the previous executable version before replacement so upgrades from pre-0.1.15 builds are recognized. First installation, same-version reinstall and rollback do not by themselves announce an upgrade. Release history reads the versioned Markdown files in docs/releases.
+**Help and release history (0.1.15+).** Help contains a usage guide, update actions, an offline release history and a dedicated About dialog with the version, author and official project link. The update offer displays the verified changelog as plain text before download. On the first primary GUI launch after a version increase, show the current version’s bundled notes once, independently of the network or auto-check preference. Setup reads the previous executable version before replacement so upgrades from pre-0.1.15 builds are recognized. First installation, same-version reinstall and rollback do not by themselves announce an upgrade. Release history reads the versioned Markdown files in docs/releases.
 
-**In-app updates.** Starting with 0.1.16, each launch of the primary GUI schedules one background check after onboarding if startup checks are enabled. Recent checks, including failed and manual checks, do not suppress the next launch. Use the latest stable release of Meidios/ZipMerge, compare numeric version components and suppress only the explicitly skipped version during automatic checks. Manual checks are independent of the startup toggle, report network failures and allow revisiting a skipped version.
+**客户端签名更新**
 
-The prompt offers a verified installer download, skip, the specific GitHub Release page and dismissal. Use only the matching uploaded Windows installer with a size and SHA-256 digest. Stream into an atomic cache file; cancellation, transfer errors and mismatches never launch or replace the cached installer. Only a user-requested, verified download opens the normal installer wizard. Never force-close the workspace or install silently.
+- Windows x64 正式版使用 Meidios.Update.v1。客户端内置产品标识 `zipmerge`、平台 `windows-x64`、渠道 `stable` 与安装包名 `ZipMerge-Setup-{version}.exe`。PaidPlan 已在本地登记免费产品。MIT 开源、免登录、无试用期和设备数限制。未配置时保留离线更新记录，停用检查与下载，显示原因。GitHub 仍提供项目页与手动分发入口。
+- `core/update_config.py` 的 `UPDATE_CONFIG` 仅在构建时绑定，字段对应 `UpdatePolicy`。将独立核对过的更新公钥、HTTPS 基址、安装包字节上限、支持的主版本和 0.x 许可开关写入正式构建。不得从偏好、命令行或远程响应覆盖。更新范围 0.x 和 1.x，开启 `includeZeroMajor`，大小上限 256 MiB。
+- 设置提供自动选择、腾讯云、GitHub。自动模式独立验证两个来源，取最高受支持版本。同版本安装包的长度或摘要不同则停止更新。传输失败仅允许用另一条已验签、同版同包的来源从零重试。用户取消后不切换。单选来源时只检查该来源。
+- 腾讯云使用独立 COS 路径 `/zipmerge/updates/`。GitHub 使用 `Meidios/ZipMerge` 最新正式 Release，正文尾部的 HTML 注释携带同一份签名清单的 Base64，标签必须与已签版本一致。旧版不具备该签名时仍可手动下载。两条通道都不能使用无签名数据发起应用内下载。
+- 两端清单都不允许重定向。GitHub 安装包只接受由固定版本路径发起的一次 302 交接，限定 HTTPS、GitHub 发行 CDN、仓库 ID 1437910067 和资产路径。新请求不再跳转，不记录临时链接。腾讯云安装包始终禁止跳转。
+- 客户端与独立探针共用下载逻辑。Qt 为腾讯云安装包选中 HTTP 代理时，后台线程通过该代理建立 CONNECT 隧道，用 Python 标准库校验 TLS 证书与主机名，分块读取。队列最多缓存 64 块，每块最多 64 KiB。Qt 主线程按序消费，取消、超时或关闭后丢弃后续数据。安装包空闲超时 30 秒，单次请求总时限 120 秒。代理在建立隧道时要求认证则交由 Qt 处理。清单、GitHub、直连、其他代理类型及自定义代理工厂沿用 Qt 网络栈。
+- 从腾讯云固定基址获取 `latest.json`，最多 65536 字节，拒绝重定向。检查规范 UTF-8 JSON、单个 LF、产品、渠道、平台、版本范围、文件名、长度及摘要。Windows CNG 验证 P-256 签名后按数字段比较版本。同版、旧版、验签失败、清单不存在与网络错误分别处理。安装包路径由宿主按 `releases/{version}/{file}` 拼接。
+- 主窗口在首次引导后按偏好自动检查，每进程最多一次。启动检查只提示可用版本，遵守跳过记录，不自动下载或安装。手动检查不受启动开关和跳过记录影响。自动模式有来源检查失败时显示来源及错误。更改来源使未确认的旧目标与迟到的回调失效。
+
+**Windows 安装版一键更新**
+
+1. 标题栏、帮助菜单和设置页共用一个任务。点击更新胶囊、手动发现新版或重试时显示当前版本、目标版本、平台、大小和已验签的纯文本说明。选择「立即更新」后自动完成下载至重启的流程。已复核的缓存包显示「重启更新」。设置页发起时说明将关闭设置并放弃未保存的偏好。「稍后」、Esc、外部点击和跳过均不启动安装包下载。
+2. 每轮先取得并验证新清单。按产品、渠道、版本隔离安装包，先复核应用缓存，也兼容有对应版本记录的旧固定文件名。用户确认后可复用下载目录中的同名包，长度与 SHA-256 一致才复制到应用缓存，不改写、删除或执行用户原件。标题栏和设置页按实收字节显示进度，设置页可取消。关闭设置不终止任务。
+3. 写盘队列最多 32 块，满时暂停读取。工作线程流式计算摘要，写入随机临时文件，核对长度和 SHA-256，刷盘、写入 Windows 互联网来源标记后原子替换，再复核磁盘内容。失败清理本次临时文件。取消、非法响应、摘要不符或本地写入失败均不换源。
+4. 安装前复验签名、包内容、当前用户安装位置和宿主版本。复制独立的 `ZipMergeUpdater.exe` 到应用更新缓存并核对副本。助手锁定清单和安装包，校验目标版本、清单摘要与签名、安装包摘要及版本资源，准备完成才发出 READY。源码和非安装版不启动安装程序。
+5. 单独保存全部标签、活动页、编辑状态和导出草稿，沿用无密码恢复记录。保存成功后主动中断导入扫描、文件统计、预览与可取消的前台任务，异步等待任务退出。保存、停止各限时 30 秒。保存失败、工作区变化、取消、超时或助手退出均中止交接，恢复编辑和未完成的扫描。普通关窗仍使用导出或放弃确认，确认期间变更工作区需重新确认。
+6. 恢复索引持久化且主窗口接受关闭时才提交。助手最多等待提交 120 秒，收到取消或管道断开则退出。提交后等待宿主正常退出及同一安装位置的其他实例退出，再次校验后在原目录运行当前用户 Inno 安装程序。禁止强关其他程序和自动重启系统。安装成功并核实新版后清理本次安装包和清单，启动新版。安装失败保留缓存，原版本仍可用时尝试重新打开。
+7. 启动时按索引恢复工作区。加密内容需重新输入密码，源文件缺失、变化或原扫描未完成时要求重新定位或确认。旧版恢复时提示更新未完成。新版确认升级后按版本清理助手副本并补偿清理被占用的文件，每次重试前重新核对缓存版本，避免误删其他版本。
+
+**独立更新验收**
+
+- 配置更新源后，`tools/build_release.py` 构建主程序时同时构建独立控制台程序。可单独运行 `python tools/build_update_probe.py`。完整归档在 `build/artifacts/zipmerge/python/<版本>/`，同版拒绝覆盖。不将验收程序放入客户端安装包。无正式更新源时常规构建明确跳过独立程序，单独验收返回非零。
+- `MeidiosUpdateProbe.exe` 仅接受 `--meidios-update-probe-info` 或 `--meidios-update-probe`。前者离线报告真实版本，后者共用客户端网络、验签、版本判断和摘要校验逻辑。同版不下载，升级只校验数据流，不保存或启动安装包。
 
 - **打包**：PyInstaller onedir（非 onefile，启动更快、无临时解包），排除 `QtWebEngine*`、`Qt3D*`、`QtQuick/QML`、`QtPdf`、`QtNetworkAuth` 和 GPL/商业许可的 `QtVirtualKeyboard` 等未用模块；关联的孤立 PDF、虚拟键盘插件也排除。安装后体积预期 120–180 MB。
 - **发布许可**：`tools/prepare_release_legal.py` 按 `config/sources.json` 固定版本和哈希准备完整许可、对应源码与实际 FFmpeg 构建记录；`_internal/legal/` 必须随包分发，安装根目录另附 MIT 与许可入口。`verify_bundle.py` 校验声明和 FFmpeg DLL 哈希，禁止误收排除模块；同一 GitHub Release 提供许可 ZIP、对应源码 7z 和 SHA-256 校验和。
-- **正式发布**：Windows GitHub Actions workflow 从指定发布分支构建，执行全量回归、打包校验后，先上传 draft 的全部资产，再公开 `v<version>` Release；中英文发布说明分节，已公开版本不自动覆盖。
+- **正式发布**　向发布分支推送时，GitHub Actions 只构建和验证。发布机签发更新清单并完成 COS 验收后，回读同版本签名清单和安装包，连同正式构建配套的许可、源码和摘要上传到 GitHub 草稿。核对附件和正文后公开。禁止覆盖已公开版本。
 - **安装器**：Inno Setup 产出 `ZipMerge-Setup-x.y.z.exe`；
 - **安装范围**：`%LOCALAPPDATA%\Programs\ZipMerge`，写 HKCU，全程免 UAC；
 - **安装器职责**：放置文件与快捷方式，隐藏调用 `ZipMerge.exe --install-context-menus`，再以 `SHChangeNotify` + Windows 自带 `ie4uinit.exe` 通知 Shell 并重建当前用户图标缓存；实际 HKCU 写入仍全部由程序内 `ShellIntegration` 统一管理；
 - **首次启动**：仅当安装器写入待引导标记时显示两步提示；便携/源码运行与之后普通启动保持静默。格式关联只登记候选；若用户要求设为默认但尚未登记，先登记全部受支持格式，再打开 Windows「默认应用」页由用户确认；
-- **升级**：覆盖安装。安装器先关闭运行中的 ZipMerge 实例，QSettings、关联范围和右键菜单开关保留；新图标与命令路径会重写并立即刷新 Explorer 缓存；
+- **升级**时保留 QSettings、关联范围和右键菜单开关。安装器仍检查正在运行的 ZipMerge，安装后刷新命令路径和图标缓存。
 - **卸载**：调用 `--unregister-all` 清理注册项，删除文件与快捷方式。
 
 ---

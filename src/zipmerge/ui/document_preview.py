@@ -164,6 +164,15 @@ class DocumentPreview(QWidget):
         self._notice.setText(tr("正在读取文档…"))
         self._stack.setCurrentWidget(self._notice)
 
+    def interrupt(self):
+        self._generation += 1
+        self._pool.clear()
+        if self._pdf is not None and self._pdf.poll() is None:
+            self._pdf.kill()
+
+    def stopped(self):
+        return self._pool.activeThreadCount() == 0 and (self._pdf is None or self._pdf.poll() is not None)
+
     def shutdown(self):
         self.clear()
         self._pool.waitForDone()

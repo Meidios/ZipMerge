@@ -1,5 +1,6 @@
 """Schedule per-tab recovery without keeping passwords or materialized files."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import astuple
 from pathlib import Path
@@ -9,12 +10,14 @@ from PySide6.QtCore import QObject, QTimer, QStandardPaths, Signal
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from zipmerge.i18n import tr
+from .. import __version__
 from ..core.file_state import FileState
 from ..core.imports import archive_display_name
 from ..core.nodes import NodeKind
 from ..core.recovery import RecoveryStore, capture, restore_tree
 from ..core.session import MergeSession, SourceArchive
 from ..engine import ArchiveCancelled
+from ..util.settings import KEY_UPDATE_WORKSPACE
 from .archive_loader import load_archive_listings, unlock_archive
 from .export_runner import _scan
 
@@ -32,6 +35,7 @@ class SessionRecovery(QObject):
         self.writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ZipMerge-recovery")
         self.failed.connect(self._warn)
         self.closed = False
+        self.suspended = False
 
     def _warn(self, message):
         self.window.statusBar().showMessage(tr("保存恢复记录失败：{0}", message), 10000)
@@ -49,7 +53,7 @@ class SessionRecovery(QObject):
         tab.changed.connect(self.schedule)
 
     def schedule(self, tab):
-        if self.closed or not tab.recovery_key:
+        if self.closed or self.suspended or not tab.recovery_key:
             return
         idle, limit = tab.recovery_timers
         idle.start()
@@ -66,7 +70,7 @@ class SessionRecovery(QObject):
         self.writer.submit(work)
 
     def save(self, tab):
-        if self.closed or not tab.recovery_key:
+        if self.closed or self.suspended or not tab.recovery_key:
             return
         for timer in tab.recovery_timers:
             timer.stop()
@@ -84,12 +88,85 @@ class SessionRecovery(QObject):
             self._submit(self.store.discard, tab.recovery_key)
             tab.recovery_key = None
 
+    def checkpoint(self):
+        """Serialize behind any earlier autosaves. Propagate every write failure."""
+        self.suspended = True
+        records = []
+        for tab in self.window._workspaces():
+            for timer in tab.recovery_timers:
+                timer.stop()
+            draft, encrypted = tab.export_bar.recovery_draft()
+            record = capture(tab.session, draft, encrypted)
+            records.append((tab.recovery_key, record, tab.dirty))
+        index = json.dumps({
+            "target": self.window.updates.release.version,
+            "active": self.window.current_tab().recovery_key,
+            "tabs": [[key, dirty] for key, _, dirty in records],
+        })
+
+        def write():
+            for key, record, _ in records:
+                self.store.write(key, record)
+            return index
+
+        return self.writer.submit(write)
+
+    def resume(self):
+        self.suspended = False
+        for tab in self.window._workspaces():
+            self.schedule(tab)
+
     def shutdown(self):
         self.closed = True
         self.writer.shutdown(wait=True)
 
+    def _resume_update(self, keys):
+        settings = self.window.settings
+        saved = settings.value(KEY_UPDATE_WORKSPACE, "")
+        if not saved:
+            return
+        settings.set_value(KEY_UPDATE_WORKSPACE, "")
+        settings.sync()
+        try:
+            index = json.loads(saved)
+            tabs = index["tabs"]
+            if not isinstance(tabs, list) or not all(
+                    isinstance(row, list) and len(row) == 2 and isinstance(row[0], str)
+                    and isinstance(row[1], bool) for row in tabs):
+                return
+        except (TypeError, KeyError, ValueError, RecursionError):
+            return
+        active = None
+        placeholder = self.window.current_tab()
+        for key, dirty in tabs:
+            if key not in keys:
+                continue
+            keys.remove(key)
+            try:
+                record = self.store.load(key)
+                tab = self.restore(key, record, placeholder=placeholder)
+                if tab is None:
+                    continue
+                placeholder = None
+                if not dirty and not record["encrypted"]:
+                    tab._exported_revision = tab.session.undo.revision
+                    tab._exported_draft = tab.export_bar.draft_signature()
+                    tab._update_label()
+                if key == index.get("active"):
+                    active = tab
+            except ArchiveCancelled:
+                continue  # Preserve the record for a later interactive recovery.
+            except Exception as exc:
+                QMessageBox.warning(self.window, tr("无法恢复会话"), str(exc))
+        if active is not None:
+            self.window._tabs.setCurrentWidget(active)
+        if index.get("target") != __version__:
+            self.window.statusBar().showMessage(tr("上次更新未完成，已保留安装包，可重新检查更新。"), 15000)
+
     def offer(self):
-        for key in self.store.keys():
+        keys = self.store.keys()
+        self._resume_update(keys)
+        for key in keys:
             try:
                 record = self.store.load(key)
             except ValueError as exc:
@@ -160,7 +237,7 @@ class SessionRecovery(QObject):
             sources[key] = SourceArchive(key, path, archive_display_name(path), listing, password, state)
         return sources
 
-    def restore(self, key, record):
+    def restore(self, key, record, *, placeholder=False):
         sources = self._sources(record)
         folders = {row[4] for row in record["nodes"] if row[3] == NodeKind.DISK_DIR.value}
         paths = {raw: self._locate(raw, raw in folders) for raw in record["disk"]}
@@ -180,6 +257,7 @@ class SessionRecovery(QObject):
         tab.refresh_views()
         tab._update_label()
         self.schedule(tab)
-        if initial and not initial.session.has_content and not initial.session.sources:
+        if (initial and not initial.session.has_content and not initial.session.sources
+                and (placeholder is False or initial is placeholder)):
             self.window._close_tab(self.window._tabs.indexOf(initial))
         return tab

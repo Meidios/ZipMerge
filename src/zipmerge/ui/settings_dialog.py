@@ -279,6 +279,7 @@ class SettingsDialog(QDialog):
 
     def done(self, result):
         if result != QDialog.DialogCode.Accepted:
+            self.checker.source_changed(self.settings.value(KEY_UPDATE_SOURCE, "auto"))
             self.theme.preview_mode(None)
         if self.isVisible():
             self.settings.set_value(KEY_SETTINGS_SIZE, self.size())
@@ -783,6 +784,7 @@ class SettingsDialog(QDialog):
     def _apply_settings(self) -> None:
         save_bindings(self.settings, self.shortcut_page.bindings)
         self.settings.set_value(KEY_UPDATE_SOURCE, self.updates_page.source.currentData())
+        self.checker.source_changed(self.updates_page.source.currentData())
         auto = self.updates_page.auto.isChecked()
         self.settings.set_value(KEY_UPDATE_AUTO, auto)
         if self.checker.auto_action is not None:

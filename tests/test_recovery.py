@@ -3,12 +3,12 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtCore import QEventLoop, QSettings, QStandardPaths, QTimer
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QMessageBox
 
 from zipmerge.core.recovery import capture, decode, encode
 from zipmerge.engine import create_archive
@@ -44,6 +44,150 @@ class RecoveryTests(unittest.TestCase):
     def flush(self):
         self.manager.writer.submit(lambda: None).result(timeout=5)
         self.app.processEvents()
+
+    def _wait(self, predicate):
+        loop = QEventLoop()
+        timer = QTimer(loop)
+        timer.timeout.connect(lambda: loop.quit() if predicate() else None)
+        timer.start(15)
+        QTimer.singleShot(5000, loop, loop.quit)
+        if not predicate():
+            loop.exec()
+        self.assertTrue(predicate(), self.window.updates.status)
+
+    def _update(self, *, cached=True):
+        from tests.test_updates import parse, metadata, policy, BODY
+        from zipmerge.ui import update_checker
+        self.enterContext(patch.object(QStandardPaths, "writableLocation", return_value=str(self.path)))
+        self.enterContext(patch.object(update_checker, "__version__", "0.1.10"))
+        u = self.window.updates
+        u.release = parse(metadata())
+        u.policy = policy()
+        job = Mock()
+        job.alive.return_value = True
+        self.enterContext(patch.object(update_checker, "prepare", return_value=job))
+        if cached:
+            u.cache_path.parent.mkdir(parents=True, exist_ok=True)
+            u.cache_path.write_bytes(BODY)
+            u._transition("ready", "")
+            self.window.restart.request()
+        else:
+            def fetch(url, limit, consume, done, *, asset):
+                self.assertTrue(asset)
+                consume(BODY)
+                done("", False)
+            self.enterContext(patch.object(u, "_get", side_effect=fetch))
+            u._transition("available", "")
+            def confirm():
+                box = self.app.activeModalWidget()
+                buttons = box.findChild(QDialogButtonBox).buttons()
+                next(b for b in buttons if b.text() == "立即更新").click()
+            QTimer.singleShot(0, confirm)
+            self.window.update_button.click()
+        return job
+
+    def test_one_click_restores_multiple_workspaces_and_drafts(self):
+        other = self.window.new_tab()
+        other.session.new_folder(other.session.root, "另一个会话")
+        self.window._tabs.setCurrentWidget(self.tab)
+        stages = []
+        u = self.window.updates
+        u.state_changed.connect(lambda: stages.append(u.state))
+        with patch.object(self.window, "_close_choice", side_effect=AssertionError):
+            ticket = self._update(cached=False)
+            self._wait(lambda: ticket.finish.called)
+        ticket.finish.assert_called_once_with(True)
+        self.assertTrue(u.closed)
+        self.assertFalse(self.window.isVisible())
+        for state in ("downloading", "verifying", "saving", "stopping", "restarting"):
+            self.assertIn(state, stages)
+        self.assertEqual(len(self.store.keys()), 2)
+        restored = MainWindow(self.window.settings, recovery=True, recovery_dir=self.store.folder)
+        restored._close_choice = lambda tabs: "discard"
+        self.addCleanup(restored.deleteLater)
+        self.addCleanup(restored.close)
+        restored.recovery.offer()
+        self.assertEqual([tab.session.root.children[0].name for tab in restored._workspaces()],
+                         ["交付", "另一个会话"])
+        self.assertEqual(restored.current_tab().export_bar._project_edit.text(), "音频项目")
+        self.assertTrue(restored.current_tab().dirty)
+
+    def test_update_save_error_cancels_before_stopping(self):
+        with patch.object(self.store, "write", side_effect=OSError("full")):
+            ticket = self._update()
+            self._wait(lambda: ticket.finish.called)
+        ticket.finish.assert_called_once_with(False)
+        self.assertFalse(self.session._scan_cancel.is_set())
+        self.assertTrue(self.window.isVisible())
+        self.assertIn("full", self.window.updates.status)
+
+    def test_update_stop_timeout_keeps_editing_and_ready_package(self):
+        with patch.object(self.tab.preview_panel, "stopped", return_value=False):
+            ticket = self._update()
+            self._wait(lambda: self.window.updates.state == "stopping")
+            self.assertTrue(self.session._scan_cancel.is_set())
+            self.window.restart.deadline = 0
+            self._wait(lambda: ticket.finish.called)
+        ticket.finish.assert_called_once_with(False)
+        self.assertTrue(self.window.isVisible())
+        self.assertTrue(self.window.updates.cache_path.exists())
+        self.assertFalse(self.session._scan_cancel.is_set())
+        self.assertFalse(self.manager.suspended)
+        self.assertIn("超时", self.window.updates.status)
+
+    def test_update_cancels_foreground_and_inflight_scan_before_commit(self):
+        from threading import Event
+        from zipmerge.ui.export_runner import ProgressDialog
+        from zipmerge.engine import ArchiveCancelled
+        entered, stopped = Event(), Event()
+
+        def slow_scan(path, directory, cancel):
+            entered.set()
+            if not cancel.wait(4):
+                raise AssertionError("scan was not cancelled")
+            stopped.set()
+            raise ArchiveCancelled("stopped")
+
+        directory = self.path / "大量待扫描的素材"
+        directory.mkdir()
+        with patch("zipmerge.core.file_state.scan_disk", side_effect=slow_scan):
+            self.session.import_disk_paths([directory])
+            self.assertTrue(entered.wait(2))
+            task = ProgressDialog(self.window)
+            cancelled = []
+            task.cancel_requested.connect(lambda: (cancelled.append(True), task.accept()))
+            task.show()
+            self.app.processEvents()
+            ticket = self._update()
+            self._wait(lambda: ticket.finish.called)
+        self.assertTrue(stopped.is_set())
+        self.assertEqual(cancelled, [True])
+        ticket.finish.assert_called_once_with(True)
+
+    def test_update_helper_exits_before_commit(self):
+        ticket = self._update()
+        ticket.alive.return_value = False
+        self._wait(lambda: ticket.finish.called)
+        ticket.finish.assert_called_once_with(False)
+        self.assertTrue(self.window.isVisible())
+        self.assertFalse(self.manager.closed)
+
+    def test_update_commit_pipe_failure_keeps_window_usable(self):
+        ticket = self._update()
+        ticket.finish.return_value = False
+        self._wait(lambda: self.window.updates.state == "blocked")
+        self.assertTrue(self.window.isVisible())
+        self.assertFalse(self.manager.closed)
+        self.session.new_folder(self.session.root, "继续编辑")
+        self.assertTrue(self.tab.dirty)
+
+    def test_update_cancel_never_commits(self):
+        ticket = self._update()
+        self._wait(lambda: self.window.restart.dialog is not None)
+        self.window.restart.dialog.request_cancel()
+        ticket.finish.assert_called_once_with(False)
+        self.assertTrue(self.window.isVisible())
+        self.assertTrue(self.tab.dirty)
 
     def test_snapshots_are_ordered_and_discarded_on_close(self):
         self.assertTrue(all(t.isActive() for t in self.tab.recovery_timers))

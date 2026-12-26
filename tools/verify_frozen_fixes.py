@@ -137,6 +137,46 @@ def verify_caption_input(window):
     QApplication.processEvents()
 
 
+def verify_update_ui(window, output, scale, mode):
+    """Exercise the frozen update controls without making a network request."""
+    from PySide6.QtWidgets import QApplication
+    from zipmerge import __version__
+    from zipmerge.core.updates import Installer, Release
+    from zipmerge.ui.help_dialogs import UpdateOffer
+
+    checker = window.updates
+    button = window.update_button
+    target = Release("1.0.0", Installer("", 64000000, ""), "更新说明 <plain text>\n" * 40, b"")
+    checker.release = target
+    checker.progress = 57
+    for state in ("available", "downloading", "verifying", "failed", "ready", "stopping"):
+        checker._transition(state, "正在停止后台任务并重启…" if state == "stopping" else "更新状态")
+        QApplication.processEvents()
+        assert button.isVisible() and button.isEnabled() == (not checker.busy)
+        assert button.accessibleName() == button.text() and button.text()
+        if state == "downloading":
+            assert "57%" in button.text()
+    checker.release = None
+    checker._transition("idle", "")
+    for cached in (False, True):
+        dialog = UpdateOffer(window, target, __version__, cached=cached)
+        dialog.resize(dialog.minimumWidth() if cached else dialog.width(), dialog.height())
+        dialog.show()
+        QApplication.processEvents()
+        assert "<plain text>" in dialog.notes.toPlainText() and dialog.notes.accessibleName()
+        assert dialog.notes.verticalScrollBar().maximum() > 0
+        buttons = dialog.buttons.buttons()
+        assert len(buttons) == 3 and any(b.isDefault() and b.text() == "稍后" for b in buttons)
+        assert any(b.text() == ("重启更新" if cached else "立即更新") for b in buttons)
+        for item in buttons:
+            point = item.mapTo(dialog, item.rect().center())
+            assert dialog.childAt(point) is item and item.width() >= item.fontMetrics().horizontalAdvance(item.text())
+        kind = "ready" if cached else "offer"
+        assert dialog.grab().save(str(output / f"update-{kind}-{mode}-{scale}.png"))
+        dialog.reject()
+        assert dialog.choice == "later"
+
+
 def verify_ui(output, scale):
     from PySide6.QtCore import QSettings, QSize, QTimer
     from PySide6.QtWidgets import QApplication
@@ -185,12 +225,14 @@ def verify_ui(output, scale):
 
         def finish():
             assert window.grab().save(str(output / f"light-{scale}.png"))
+            verify_update_ui(window, output, scale, "light")
             completed.append(True)
             with mock.patch.object(window, "_close_choice", return_value="discard"):
                 window.close()
 
         def light():
             assert window.grab().save(str(output / f"dark-{scale}.png"))
+            verify_update_ui(window, output, scale, "dark")
             window.theme.set_mode("light")
             QTimer.singleShot(100, finish)
 
@@ -253,6 +295,7 @@ def main():
             "tests.test_preview", "tests.test_video_preview", "tests.test_waveform",
             "tests.test_tree_clipboard",
             "tests.test_updates",
+            "tests.test_update_helper",
             "tests.test_language",
             "tests.test_ui.ExportBarTests",
         ])

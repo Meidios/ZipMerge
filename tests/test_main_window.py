@@ -17,6 +17,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (  # noqa: E402
     QByteArray,
+    QEventLoop,
     QItemSelectionModel,
     QMimeData,
     QPoint,
@@ -71,6 +72,18 @@ class SizeCodecTests(unittest.TestCase):
 
 
 class MainWindowTests(unittest.TestCase):
+    def _wait_until(self, predicate, timeout_ms):
+        # Run the event dispatcher as in the app. Repeated qWait calls can
+        # leave expired Windows timers undelivered after a modal test.
+        loop = QEventLoop()
+        poll = QTimer(loop)
+        poll.timeout.connect(lambda: loop.quit() if predicate() else None)
+        poll.start(10)
+        QTimer.singleShot(timeout_ms, loop, loop.quit)
+        if not predicate():
+            loop.exec()
+        self.assertTrue(predicate())
+
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="zipmerge-window-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -253,10 +266,7 @@ class MainWindowTests(unittest.TestCase):
         for i in range(3):
             tab.session.new_folder(tab.session.root, str(i))
         self.assertTrue(bar._scan_timer.isActive())
-        for _ in range(60):
-            QTest.qWait(20)
-            if not bar._estimating:
-                break
+        self._wait_until(lambda: not bar._estimating, 1200)
         self.assertFalse(bar._estimating)
         bar._disk_estimated(old, 99, 100)
         self.assertEqual((bar._estimated_file_count, bar._estimated_size), (1, 3))
@@ -512,6 +522,21 @@ class MainWindowTests(unittest.TestCase):
             self.assertTrue(field.accessibleName())
             self.assertTrue(field.toolTip())
 
+    def test_confirm_close_does_not_discard_new_explorer_request(self):
+        window = self.window
+        first = window.current_tab()
+        first.session.new_folder(first.session.root, "待交付")
+        second = window.new_tab()
+
+        def change_while_open(pending):
+            self.assertEqual(pending, [first])
+            second.session.new_folder(second.session.root, "新请求")
+            return "discard"
+
+        with mock.patch.object(window, "_close_choice", side_effect=change_while_open):
+            self.assertFalse(window._confirm_close(window._workspaces()))
+        self.assertTrue(second.dirty)
+
     def test_install_requires_allowed_close_and_a_fresh_verification(self):
         from PySide6.QtCore import QStandardPaths
         from tests.test_updates import metadata, parse, policy, BODY
@@ -527,37 +552,23 @@ class MainWindowTests(unittest.TestCase):
         u.cache_path.parent.mkdir(parents=True)
         u.cache_path.write_bytes(b"X" * len(BODY))
         u._transition("ready", "ready")
-        def wait_for_verification():
-            for _ in range(300):
-                if not u.busy:
-                    return
-                QTest.qWait(10)
-            self.fail("Installer verification timed out")
 
-        starts = []
-        u.launch_installer = lambda: starts.append((window.isVisible(), u.closed))
-        for choice in ("cancel", "export"):
-            with (mock.patch.object(window, "_close_choice", return_value=choice),
-                  mock.patch.object(tab.export_bar, "request_export", return_value=None)):
-                window.update_button.click()
-                self.assertTrue(window.isVisible())
-                self.assertEqual(u.state, "ready")
-        window._close_choice = lambda pending: "discard"
-        window.update_button.click()
-        wait_for_verification()
-        self.assertEqual(u.state, "failed")
-        self.assertTrue(window.isVisible())
-        self.assertEqual(starts, [])
-        u.cache_path.write_bytes(BODY)
-        u._transition("ready", "ready")
-        window.update_button.click()
-        tab.session.new_folder(tab.session.root, "复验期间有新操作")
-        wait_for_verification()
-        self.assertEqual(starts, [])
-        self.assertTrue(window.isVisible())
-        window.update_button.click()
-        wait_for_verification()
-        self.assertEqual(starts, [(False, True)])
+        from zipmerge.ui import update_checker
+        ticket = mock.Mock()
+        with mock.patch.object(update_checker, "prepare", return_value=ticket) as prepare:
+            window.restart.request()
+            self._wait_until(lambda: not u.busy, 3000)
+            self.assertEqual(u.state, "failed")
+            self.assertTrue(window.isVisible())
+            prepare.assert_not_called()
+            u.cache_path.write_bytes(BODY)
+            u._transition("ready", "ready")
+            window.restart.request()
+            tab.session.new_folder(tab.session.root, "复验期间有新操作")
+            self._wait_until(lambda: not u.busy, 3000)
+            self.assertTrue(window.isVisible())
+            ticket.finish.assert_called_once_with(False)
+            self.assertEqual(u.state, "blocked")
 
     def test_motion_off_keeps_drop_feedback_and_immediate_panel_changes(self):
         from zipmerge.ui.design.motion import drop_feedback, set_animations_enabled

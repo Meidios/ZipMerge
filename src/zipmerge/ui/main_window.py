@@ -78,6 +78,7 @@ from .preview_volume import PreviewVolume
 from .source_panel import SourcePanel
 from .target_panel import TargetPanel
 from .update_checker import UpdateChecker
+from .update_restart import UpdateRestart
 from .update_button import UpdateButton
 from .shortcuts import WorkspaceBindings
 
@@ -530,7 +531,13 @@ class MainWindow(QMainWindow):
         pending = [tab for tab in tabs if tab.dirty]
         if not pending:
             return True
+        before = self._session_snapshot()
         choice = self._close_choice(pending)
+        # A modal prompt still processes Explorer requests. Never apply an
+        # earlier discard/export choice to a different set of edits.
+        if before != self._session_snapshot():
+            self.statusBar().showMessage(tr("工作区已变化，请重新确认关闭。"), 8000)
+            return False
         if choice != "export":
             return choice == "discard"
         for tab in pending:
@@ -746,11 +753,11 @@ class MainWindow(QMainWindow):
 
         help_menu = self._add_caption_menu(tr("帮助(&H)"))
         self.updates = UpdateChecker(self)
-        self._install_snapshot = None
         self._closing_for_update = False
-        self.updates.install_requested.connect(self._request_install)
-        self.updates.install_verified.connect(self._finish_install)
-        self.updates.state_changed.connect(self._update_state_changed)
+        self.restart = UpdateRestart(self)
+        self.updates.install_requested.connect(self.restart.request)
+        self.updates.install_verified.connect(self.restart.begin)
+        self.updates.state_changed.connect(self.restart.state_changed)
         help_menu.addAction(tr("使用说明"), lambda: self._open_settings("guide"))
         help_menu.addAction(tr("快捷键"), lambda: self._open_settings("shortcuts"))
         help_menu.addAction(tr("问题反馈"), lambda: self._open_settings("feedback"))
@@ -1163,49 +1170,33 @@ class MainWindow(QMainWindow):
     def _session_snapshot(self):
         return [(tab, tab.session.undo.revision, tab.export_bar.draft_signature()) for tab in self._workspaces()]
 
-    def _request_install(self):
-        modal = QApplication.activeModalWidget()
-        if modal is not None:
-            if not modal.property("settingsDialog"):
-                return
-            answer = QMessageBox.question(modal, tr("重启更新"), tr("安装将关闭程序，未保存的设置会丢失。继续吗？"),
-                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                          QMessageBox.StandardButton.No)
-            if answer != QMessageBox.StandardButton.Yes:
-                return
-        if self._confirm_close(self._workspaces()):
-            self._install_snapshot = (self._session_snapshot(), modal)
-            self.updates.verify_for_install()
-
-    def _update_state_changed(self):
-        if self._install_snapshot is not None and self.updates.state == "failed":
-            self._install_snapshot = None
-            self.statusBar().showMessage(self.updates.status, 8000)
-
-    def _finish_install(self):
-        # A user or Explorer can still edit a session during the disk check.
-        snapshot, self._install_snapshot = self._install_snapshot, None
-        modal = QApplication.activeModalWidget()
-        if snapshot != (self._session_snapshot(), modal):
-            self.statusBar().showMessage(tr("工作区已变化，请重新确认更新。"), 8000)
-            return
-        if modal:
-            modal.reject()
-        self._closing_for_update = True
-        if self.close():
-            self.updates.launch_installer()
-        self._closing_for_update = False
+    def interrupt_update(self):
+        if self.restart.ticket:
+            self.restart.cancel()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 命名
+        if self._closing_for_update:
+            # Keep all application state intact until the window accepts closing
+            # and the updater's commit pipe is still usable.
+            super().closeEvent(event)
+            if not event.isAccepted() or not self.restart.commit():
+                event.ignore()
+                return
+        if not self._closing_for_update and self.restart.ticket:
+            self.restart.cancel()
+            event.ignore()
+            return
         if not self._closing_for_update and not self._confirm_close(self._workspaces()):
             event.ignore()
             return
         if self.recovery and not self.recovery.closed:
-            for tab in self._workspaces():
-                self.recovery.finish(tab)
+            if not self._closing_for_update:
+                for tab in self._workspaces():
+                    self.recovery.finish(tab)
             self.recovery.shutdown()
         self.updates.shutdown()
-        self._save_window_layout()
+        if not self._closing_for_update:
+            self._save_window_layout()
         for index in range(self._tabs.count()):
             tab = self._tabs.widget(index)
             if isinstance(tab, WorkspaceTab):
@@ -1217,4 +1208,5 @@ class MainWindow(QMainWindow):
                 tab.session.clear_temporary_archives()
                 if self._clean_on_close():
                     tab.session.close()
-        super().closeEvent(event)
+        if not self._closing_for_update:
+            super().closeEvent(event)

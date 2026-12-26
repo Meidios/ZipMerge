@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QEventLoop, QThread, QTimer, Qt, QUrl, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QThread, QTimer, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QDialog,
@@ -320,8 +320,8 @@ def _wait_for_worker(dialog: ExtractionProgressDialog, worker: QThread) -> None:
             dialog.show()
         QTimer.singleShot(0, worker.start)
         loop.exec()
-        worker.wait()
     finally:
+        worker.wait()
         dialog.cancel_requested.disconnect(worker.cancel)
 
 
@@ -431,7 +431,10 @@ def _run_shell_jobs(archives: list[Path], destination: Path | None, separate: bo
             return None
         for _, error in failures:
             if not is_password_failure(error.output):
-                raise error
+                # Re-raising a stored worker exception links its traceback back
+                # to this frame, keeping the entire modal dialog alive.
+                _show_error(dialog, str(error), error.output)
+                return None
         by_path = {path: (path, listing, password) for path, listing, password in loaded}
         for archive in archives:
             info = by_path.get(str(archive))
@@ -445,7 +448,9 @@ def _run_shell_jobs(archives: list[Path], destination: Path | None, separate: bo
         prep = _ShellExtractionPreparation(inputs, destination, separate, wrap_flat)
         _wait_for_worker(dialog, prep)
         if prep.error is not None:
-            raise prep.error
+            error = prep.error
+            _show_error(dialog, str(error), error.output if isinstance(error, ArchiveError) else "")
+            return None
         if prep.prepared is None or dialog._cancelling:
             return None
         plan, conflicts = prep.prepared
@@ -459,7 +464,13 @@ def _run_shell_jobs(archives: list[Path], destination: Path | None, separate: bo
         _show_error(dialog, str(exc), detail)
         return None
     finally:
-        dialog.accept()
+        if dialog.isVisible():
+            dialog.accept()
+        # Shell jobs run nested loops without an outer QApplication.exec().
+        # Retire the bar and its Qt style animation together, on the GUI thread,
+        # before another job can collect a traceback or callback holding them.
+        dialog.deleteLater()
+        QCoreApplication.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)
 
 
 def _show_blocking_conflicts(parent: QWidget | None, structural: tuple[str, ...], internal: tuple[str, ...]) -> None:
@@ -491,7 +502,12 @@ def _ask_overwrite(parent: QWidget | None, count: int) -> OverwriteMode | None:
 
 def run_extraction_dialog(parent: QWidget | None, plan: ExtractionPlan) -> ExtractionResult | None:
     """执行冲突预检、后台解压和最终结果提示。"""
-    return _execute_extraction(parent, plan, inspect_extraction_conflicts(plan), ExtractionProgressDialog(parent))
+    conflicts = inspect_extraction_conflicts(plan)
+    dialog = ExtractionProgressDialog(parent)
+    try:
+        return _execute_extraction(parent, plan, conflicts, dialog)
+    finally:
+        dialog.deleteLater()
 
 
 def _execute_extraction(
@@ -511,7 +527,7 @@ def _execute_extraction(
             return None
         overwrite = choice
 
-    worker = ExtractionWorker(plan, overwrite, len(conflicts.existing_files), parent)
+    worker = ExtractionWorker(plan, overwrite, len(conflicts.existing_files), dialog)
     holder: dict[str, object] = {}
     if dialog._archive is None:
         worker.progress.connect(dialog.set_progress)

@@ -641,7 +641,7 @@ class ExportBar(QWidget):
         self._estimate_error = ""
         self._estimated_size = summary.archive_bytes
         self._estimating = bool(summary.disk)
-        if self._estimating:
+        if self._estimating and not getattr(self, "suspended", False):
             self._scan_timer.start(120)
         self._apply_auto_output_dir()
         self._update_preview()

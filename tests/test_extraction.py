@@ -12,7 +12,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QTimer  # noqa: E402
+from PySide6.QtCore import QObject, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QRadioButton  # noqa: E402
 
 from zipmerge.core import (  # noqa: E402
@@ -263,6 +263,7 @@ class ExtractionWorkerTests(ExtractionPlanTests):
         source_id = self._archive("test", "中文素材", {"目录/文件.txt": b"new"})
         archive = self.session.sources[source_id].archive_path
         seen = []
+        destroyed = []
         checking = threading.Event()
 
         def inspect(_plan, *, cancel):
@@ -278,6 +279,7 @@ class ExtractionWorkerTests(ExtractionPlanTests):
             dialog = _app.activeModalWidget()
             if isinstance(dialog, extraction_runner.ExtractionProgressDialog):
                 seen.append((dialog.isVisible(), dialog._label.text(), dialog._bar.maximum()))
+                dialog.destroyed.connect(lambda: destroyed.append(threading.get_ident()))
                 dialog.reject()
 
         timer = QTimer()
@@ -293,6 +295,7 @@ class ExtractionWorkerTests(ExtractionPlanTests):
         finally:
             timer.stop()
         self.assertEqual(seen, [(True, "正在检查目标路径…", 0)])
+        self.assertEqual(destroyed, [threading.get_ident()])
 
     def test_extract_here_route_prompts_before_overwriting(self) -> None:
         source = self._archive("test", "中文素材", {"目录/文件.txt": b"new"})
@@ -307,7 +310,30 @@ class ExtractionWorkerTests(ExtractionPlanTests):
                     self.assertIsNotNone(result)
                     self.assertEqual(result.skipped, int(choice == "skip"))
                     self.assertEqual(ask.call_args.args[1], 1)
+                    # The mock keeps the Python wrapper alive across both jobs.
+                    # Its native dialog must already be gone, even without app.exec().
+                    held = ask.call_args.args[0]
+                    self.assertFalse(any(widget is held for widget in _app.topLevelWidgets()))
                     self.assertEqual(existing.read_bytes(), expected)
+
+    def test_shell_error_retires_busy_bar_on_gui_thread_before_next_job(self) -> None:
+        archive = self.root / "损坏.zip"
+        archive.write_bytes(b"broken")
+        destroyed = []
+        unrelated = QObject()
+        unrelated.destroyed.connect(lambda: destroyed.append(("other", threading.get_ident())))
+
+        def observe(dialog, *_):
+            self.assertEqual(dialog._bar.maximum(), 0)
+            dialog._bar.destroyed.connect(lambda: destroyed.append(("bar", threading.get_ident())))
+            dialog.destroyed.connect(lambda: destroyed.append(("dialog", threading.get_ident())))
+            unrelated.deleteLater()
+
+        with mock.patch.object(extraction_runner, "_show_error", side_effect=observe) as error:
+            self.assertIsNone(extraction_runner.run_extract_here_dialog(archive, True))
+            error.assert_called_once()
+            self.assertCountEqual(destroyed, [(item, threading.get_ident()) for item in ("bar", "dialog")])
+        self.assertEqual(archive.read_bytes(), b"broken")
 
     def test_extract_here_checks_shared_implicit_parent_and_can_cancel_planning(self) -> None:
         root = self.root / "结构冲突"

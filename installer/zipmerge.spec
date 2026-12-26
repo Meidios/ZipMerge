@@ -156,6 +156,7 @@ shell_files = [
 ]
 
 datas: list[tuple[str, str]] = []
+datas.append((str(PROJECT / "build/pyinstaller/updater/ZipMergeUpdater.exe"), "."))
 assets = json.loads((PROJECT / "config/sources.json").read_text(encoding="utf-8"))["assets"]
 for asset in assets:
     relative = Path(asset.get("dest", ""))

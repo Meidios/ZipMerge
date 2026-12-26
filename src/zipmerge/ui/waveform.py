@@ -469,16 +469,22 @@ class _WaveformJob(QThread):
         self.path = path
 
     def run(self):
-        decoder = WaveformLoader()
-        decoder.finished.connect(self.ready)
-        decoder.failed.connect(self.failed)
-        decoder.finished.connect(self.quit, Qt.ConnectionType.DirectConnection)
-        decoder.failed.connect(self.quit, Qt.ConnectionType.DirectConnection)
-        if not self.isInterruptionRequested():
-            decoder.start(self.path)
-            if decoder.running and not self.isInterruptionRequested():
-                self.exec()
-        decoder.cancel()
+        loader = WaveformLoader()
+        loader.finished.connect(self.ready)
+        loader.failed.connect(self.failed)
+        loader.finished.connect(self.quit, Qt.ConnectionType.DirectConnection)
+        loader.failed.connect(self.quit, Qt.ConnectionType.DirectConnection)
+        try:
+            if not self.isInterruptionRequested():
+                loader.start(self.path)
+                if loader.running and not self.isInterruptionRequested():
+                    self.exec()
+        finally:
+            # QThread drains deferred deletes on exit. Queue the QAudioDecoder
+            # first so its receiver cannot be destroyed while still connected.
+            # Otherwise disconnectNotify can wait for the GIL under a Qt lock.
+            loader.cancel()
+            loader.deleteLater()
 
 
 class WaveformView(QWidget):
@@ -737,10 +743,14 @@ class AudioPreview(QWidget):
         self._loader.failed.connect(self._on_load_failed, Qt.ConnectionType.QueuedConnection)
         self._loader.start(QThread.Priority.LowPriority)
 
-    def clear(self) -> None:
+    def interrupt(self):
         if self._loader is not None:
             self._loader.requestInterruption()
             self._loader.quit()
+
+    def clear(self) -> None:
+        self.interrupt()
+        if self._loader is not None:
             self._loader.wait()
             self._loader.deleteLater()
             self._loader = None

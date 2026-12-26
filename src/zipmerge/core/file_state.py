@@ -1,6 +1,7 @@
 """File identity checks shared by export preparation and commit."""
 
 import os
+import threading
 from collections.abc import Iterable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
@@ -64,11 +65,27 @@ def scan_disk(path: Path, directory: bool, cancel=None) -> DiskSnapshot:
 
 
 _scans = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ZipMerge-scan")
+_pending = set()
+_lock = threading.Lock()
+
+
+def _finished(future):
+    with _lock:
+        _pending.discard(future)
+
+
+def scans_stopped():
+    with _lock:
+        return not _pending
 
 
 def start_scan(path: Path, directory: bool, cancel=None) -> Future:
     if directory:
-        return _scans.submit(scan_disk, path, True, cancel)
+        future = _scans.submit(scan_disk, path, True, cancel)
+        with _lock:
+            _pending.add(future)
+        future.add_done_callback(_finished)
+        return future
     result = Future()
     result.set_result(scan_disk(path, False, cancel))
     return result

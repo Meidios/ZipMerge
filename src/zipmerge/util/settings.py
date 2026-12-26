@@ -14,6 +14,8 @@ KEY_UPDATE_AUTO = "updates/check_on_start"
 KEY_SHORTCUTS = "input/shortcuts"
 KEY_LANGUAGE = "appearance/language"
 KEY_UPDATE_CACHED_VERSION = "updates/cached_version"
+KEY_UPDATE_CLEANUP_PENDING = "updates/cleanup_pending_version"
+KEY_UPDATE_WORKSPACE = "updates/workspace"
 KEY_UPDATE_SKIPPED = "updates/skipped_version"
 KEY_LAST_RUN_VERSION = "updates/last_run_version"
 
@@ -108,8 +110,9 @@ class Settings:
     def contains(self, key: str) -> bool:
         return self._store.contains(key)
 
-    def sync(self) -> None:
+    def sync(self) -> bool:
         self._store.sync()
+        return self._store.status() == QSettings.Status.NoError
 
     def clear(self) -> None:
         self._store.clear()

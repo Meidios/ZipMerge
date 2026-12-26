@@ -96,6 +96,9 @@ class ArchiveImportProgressDialog(QDialog):
         self.request_cancel()
         event.ignore()
 
+    def reject(self) -> None:
+        self.request_cancel()
+
 
 def load_archive_listings(parent, requests: list[tuple[str, str | None]]):
     if not requests:
@@ -104,12 +107,13 @@ def load_archive_listings(parent, requests: list[tuple[str, str | None]]):
     worker = ArchiveImportWorker(requests, dialog)
     worker.progress.connect(dialog.set_progress)
     dialog.cancel_requested.connect(worker.cancel)
-    worker.completed.connect(lambda _loaded, _failures, _cancelled: dialog.accept())
+    worker.finished.connect(dialog.accept)
     worker.start()
-    dialog.exec()
-    worker.wait()
-    # 结果直接从 worker 读取；不要依赖 completed 排队信号一定在嵌套
-    # 事件循环退出前送达（测试和应用退出阶段都可能提前结束 dialog）。
+    try:
+        dialog.exec()
+    finally:
+        worker.wait()
+        dialog.deleteLater()
     return worker.loaded, worker.failures, worker.was_cancelled
 
 

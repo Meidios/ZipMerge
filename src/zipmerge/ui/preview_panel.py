@@ -469,6 +469,8 @@ class PreviewPanel(QWidget):
         )
 
     def show_node(self, node: TargetNode | None) -> None:
+        if getattr(self, "_suspended", False):
+            return
         self._begin_request()
         self._node = node
         if node is None:
@@ -511,6 +513,24 @@ class PreviewPanel(QWidget):
         self._title.setText(tr("预览"))
         self._subtitle.setText(tr("选中一个文件即可预览"))
         self._stack.setCurrentIndex(self._PAGE_EMPTY)
+
+    def interrupt(self):
+        self._suspended = True
+        self._request_token += 1
+        for worker, _ in self._extract_jobs.values():
+            worker.cancel()
+        self._audio.interrupt()
+        self._video.clear()
+        self._image_view.stop_animation()
+        self._document.interrupt()
+
+    def stopped(self):
+        return self._document.stopped() and not any(t.isRunning() for t in self.findChildren(QThread))
+
+    def resume(self):
+        self._suspended = False
+        if self.stopped():
+            self.clear()
 
     def shutdown(self) -> None:
         """关闭标签前停止媒体与后台提取，保证会话目录可安全清理。"""

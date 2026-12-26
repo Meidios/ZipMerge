@@ -7,6 +7,7 @@ import os
 import shutil
 import struct
 import tempfile
+import threading
 import unittest
 from array import array
 from pathlib import Path
@@ -436,6 +437,33 @@ class AudioPreviewTests(unittest.TestCase):
         preview.clear()
         self.assertIsNone(preview.peaks)
         self.assertIsNone(preview.source)
+
+    @unittest.skipUnless(waveform.backend_available(), "无 QtMultimedia 解码后端")
+    def test_decoder_is_destroyed_before_its_receiver_on_worker_thread(self) -> None:
+        events = []
+
+        def record(obj, name):
+            obj.destroyed.connect(lambda: events.append((name, threading.get_ident())),
+                                  Qt.ConnectionType.DirectConnection)
+
+        class Loader(waveform.WaveformLoader):
+            def start(self, path):
+                record(self, "loader")
+                super().start(path)
+                record(self._decoder, "decoder")
+
+        with patch.object(waveform, "WaveformLoader", Loader):
+            job = waveform._WaveformJob(self.wav, None)
+            job.start()
+            try:
+                self.assertTrue(job.wait(5000))
+            finally:
+                job.requestInterruption()
+                job.quit()
+                job.wait()
+        self.assertEqual([name for name, _ in events], ["decoder", "loader"])
+        self.assertEqual(events[0][1], events[1][1])
+        self.assertNotEqual(events[0][1], threading.get_ident())
 
     @unittest.skipUnless(waveform.backend_available(), "无 QtMultimedia 解码后端")
     @patch("zipmerge.ui.playback_audio.QAudioSink")

@@ -11,10 +11,10 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QEvent, QSettings, QTimer
 from zipmerge.core import (MergeSession, ExtractionSelection, build_extraction_plan,
                            MaterializeRequest, build_target_drag_root, materialize_directory)
-from zipmerge.engine import ArchiveError, list_with_info, extract_entries, verify_archive_password
+from zipmerge.engine import ArchiveCancelled, ArchiveError, list_with_info, extract_entries, verify_archive_password
 from zipmerge.engine.sevenzip import _run
 from zipmerge.ui import archive_loader
 from zipmerge.ui.source_panel import SourcePanel
@@ -112,6 +112,40 @@ class ArchivePasswordTests(unittest.TestCase):
         warning.assert_not_called()
         self.assertEqual(len(self.session.sources), 1)
         self.assertEqual(next(iter(self.session.sources.values())).archive_path, plain.resolve())
+
+    def test_reject_waits_for_import_cancellation_and_releases_dialog(self):
+        started = threading.Event()
+        events = []
+
+        def read(*args, cancel, **kwargs):
+            started.set()
+            if cancel.wait(3):
+                events.append("cancelled")
+            raise ArchiveCancelled("cancelled")
+
+        def cancel_import():
+            dialog = self.app.activeModalWidget()
+            if not started.is_set() or not isinstance(dialog, archive_loader.ArchiveImportProgressDialog):
+                return
+            timer.stop()
+            dialog.destroyed.connect(lambda: events.append("destroyed"))
+            dialog.reject()
+            events.append(dialog.isVisible())
+
+        timer = QTimer()
+        timer.timeout.connect(cancel_import)
+        timer.start(5)
+        try:
+            with mock.patch.object(archive_loader, "list_with_info", side_effect=read):
+                result = archive_loader.load_archive_listings(self.panel, [("中文.zip", None)])
+        finally:
+            timer.stop()
+        self.assertEqual(result, ([], [], True))
+        self.assertCountEqual(events, [True, "cancelled"])
+        dialog = self.panel.findChild(archive_loader.ArchiveImportProgressDialog)
+        self.assertIsNotNone(dialog)
+        self.app.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)
+        self.assertEqual(events[-1], "destroyed")
 
     def test_worker_verifies_in_background_and_handles_cancel(self):
         archive = self.archive()

@@ -7,7 +7,7 @@ import re
 from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import QTextBlockFormat, QTextCursor
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QLabel,
+    QApplication, QComboBox, QDialog, QDialogButtonBox, QLabel,
     QScrollArea, QVBoxLayout, QWidget,
 )
 
@@ -30,6 +30,21 @@ def _label(text, variant=None):
     if variant:
         label.setProperty("variant", variant)
     return label
+
+
+def _format_size(size: int) -> str:
+    """Format a verified installer size without relying on the system locale."""
+    units = ("B", "KiB", "MiB", "GiB", "TiB")
+    value = float(size)
+    unit = units[0]
+    for candidate in units[1:]:
+        if value < 1024:
+            break
+        value /= 1024
+        unit = candidate
+    if unit == "B":
+        return f"{int(value)} {unit}"
+    return f"{value:.1f} {unit}"
 
 
 class InfoDialog(QDialog):
@@ -149,19 +164,24 @@ class HistoryDialog(InfoDialog):
 
 
 class UpdateOffer(InfoDialog):
-    def __init__(self, parent, release, current):
+    def __init__(self, parent, release, current, *, cached=False):
         super().__init__(parent, tr("发现新版本"), 620)
         self.resize(620, 430)
         self.body.addWidget(_label(tr("ZipMerge {0} 已发布，当前版本为 {1}。", release.version, current), "subtitle"))
+        self.body.addWidget(_label(tr("Meidios 签名更新 · Windows x64 · 正式版"), "secondary"))
+        self.body.addWidget(_label(tr("大小：{0}", _format_size(release.installer.size)), "secondary"))
         self.body.addWidget(_label(tr("本次更新")))
         self.notes = NotesView()
         self.notes.setPlainText(localized_notes(release.notes, current_language()) or tr("此版本没有提供更新说明。"))
         self.notes._set_leading()
         self.body.addWidget(self.notes, 1)
-        self.body.addWidget(_label(tr("下载期间可继续工作。安装包校验通过后，可选择立即安装或稍后安装。"), "secondary"))
+        self.notes.setAccessibleName(tr("本次更新"))
+        self.body.addWidget(_label(tr("校验完成后将自动保存工作区、停止当前任务并重启安装。加密内容需重新输入密码。"), "secondary"))
+        if parent and parent.property("settingsDialog"):
+            self.body.addWidget(_label(tr("开始更新将关闭设置，未保存的设置会丢失。"), "secondary"))
         self.choice = "later"
-        for key, label in (("update", tr("立即下载")), ("skip", tr("跳过此版本")),
-                           ("later", tr("暂不下载"))):
+        for key, label in (("update", tr("重启更新") if cached else tr("立即更新")), ("skip", tr("跳过此版本")),
+                           ("later", tr("稍后"))):
             button = self.buttons.addButton(label, QDialogButtonBox.ButtonRole.ActionRole)
             button.clicked.connect(lambda checked=False, k=key: self._choose(k))
             if key == "update":
@@ -170,6 +190,18 @@ class UpdateOffer(InfoDialog):
             if key == "later":
                 button.setDefault(True)
         self.body.addWidget(self.buttons)
+        QApplication.instance().installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if self.isVisible() and event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.NonClientAreaMouseButtonPress):
+            if not self.frameGeometry().contains(event.globalPosition().toPoint()):
+                self.reject()
+                return True
+        return super().eventFilter(obj, event)
+
+    def done(self, result):
+        QApplication.instance().removeEventFilter(self)
+        super().done(result)
 
     def _choose(self, key):
         self.choice = key

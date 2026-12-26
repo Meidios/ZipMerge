@@ -43,6 +43,7 @@ REQUIRED_FILES: tuple[str, ...] = (
     "assets/icons/ZipMerge.ico",
     "assets/icons/ZipMergeArchive.ico",
     "vendor/7zip/7z.exe",
+    "ZipMergeUpdater.exe",
     "vendor/7zip/7z.dll",
     "vendor/7zip/License.txt",
     "PySide6/plugins/multimedia/ffmpegmediaplugin.dll",

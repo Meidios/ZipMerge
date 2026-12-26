@@ -24,6 +24,15 @@ _HEADERS = {"User-Agent": f"ZipMerge/{__version__}", "Accept-Encoding": "identit
             "Cache-Control": "no-cache"}
 
 
+class InvalidResponse(str):
+    """A rejected response must not trigger a mirror retry."""
+
+
+def _can_read(consume):
+    ready = getattr(consume, "can_read", None)
+    return ready is None or ready()
+
+
 def _status_error(status, asset):
     if status == 404:
         return tr("未找到安装包。") if asset else tr("尚未发布更新清单。")
@@ -32,7 +41,7 @@ def _status_error(status, asset):
     if status == 429:
         return tr("检查过于频繁，请稍后再试。")
     if 300 <= status < 400:
-        return tr("更新服务返回了不允许的重定向。")
+        return InvalidResponse(tr("更新服务返回了不允许的重定向。"))
     return tr("更新服务返回 HTTP {0}。", status)
 
 
@@ -162,6 +171,8 @@ def _proxy_request(manager, proxy, url, limit, consume, done, authenticate):
             if time.monotonic() >= deadline:
                 finish(tr("更新请求超时。"))
                 return
+            if not _can_read(consume):
+                return
             try:
                 item = tunnel.pending.get_nowait()
             except queue.Empty:
@@ -173,7 +184,10 @@ def _proxy_request(manager, proxy, url, limit, consume, done, authenticate):
                 finish(_status_error(item, True))
                 return
             if isinstance(item, str):
-                finish(tr(item) if item else "")
+                error = tr(item) if item else ""
+                if item == "下载大小超出预期":
+                    error = InvalidResponse(error)
+                finish(error)
                 return
             try:
                 consume(item)
@@ -220,6 +234,8 @@ def _request(manager, url, limit, consume, done, asset, handoff=None):
     reply.setReadBufferSize(256 * 1024)
     deadline = QTimer(reply)
     deadline.setSingleShot(True)
+    resume = QTimer(reply)
+    resume.setSingleShot(True)
     received, failure, complete = 0, "", False
     cancel_requested = False
     cdn = None
@@ -269,19 +285,22 @@ def _request(manager, url, limit, consume, done, asset, handoff=None):
             return
         length = bytes(reply.rawHeader("Content-Length"))
         if length and (not length.isdigit() or len(length) > 20 or int(length) > limit):
-            fail(tr("下载大小超出预期"))
+            fail(InvalidResponse(tr("下载大小超出预期")))
 
     def drain():
         nonlocal received
         if failure or done is None or not reply.isOpen():
             return
         while reply.bytesAvailable():
+            if not _can_read(consume):
+                resume.start(10)
+                return
             block = bytes(reply.read(128 * 1024))
             if not block:
                 break
             received += len(block)
             if received > limit:
-                fail(tr("下载大小超出预期"))
+                fail(InvalidResponse(tr("下载大小超出预期")))
                 return
             try:
                 consume(block)
@@ -293,10 +312,14 @@ def _request(manager, url, limit, consume, done, asset, handoff=None):
         nonlocal complete
         if complete:
             return
-        complete = True
-        deadline.stop()
         headers()
         drain()
+        if not failure and not cancel_requested and reply.isOpen() and reply.bytesAvailable():
+            resume.start(10)
+            return
+        complete = True
+        resume.stop()
+        deadline.stop()
         error = failure
         cancelled = reply.error() == QNetworkReply.NetworkError.OperationCanceledError and not error
         if not error and not cancelled:
@@ -315,6 +338,7 @@ def _request(manager, url, limit, consume, done, asset, handoff=None):
         reply.destroyed.connect(disposed)
         reply.deleteLater()
 
+    resume.timeout.connect(lambda: finish() if reply.isFinished() else drain())
     deadline.timeout.connect(lambda: fail(tr("更新请求超时。")))
     deadline.start(_TOTAL_SECONDS * 1000 if asset else 20000)
     reply.metaDataChanged.connect(headers)

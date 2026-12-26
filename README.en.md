@@ -45,7 +45,7 @@ The virtual tree records source references and output paths, so organizing does 
 | Platform | Windows 10 / 11, x64; primarily tested on Windows 11 |
 | Interface language | Follows Windows by default. Choose Simplified Chinese, Traditional Chinese or English in Settings → General; restart to apply. |
 | Stack | Python 3.13, PySide6 / Qt Widgets, Pillow, and a standalone 7-Zip engine |
-| Current version | [0.1.30 release](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.30) |
+| Current version | [0.1.31 release](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.31) |
 
 RAR is read-only input; creating RAR archives is unsupported. Encrypted RAR, multipart RAR, and recovery records have not received dedicated validation. Audio and video playback depends on the Qt Multimedia FFmpeg backend and the source codec; not every codec is guaranteed to preview.
 
@@ -53,7 +53,9 @@ RAR is read-only input; creating RAR archives is unsupported. Encrypted RAR, mul
 
 Download the Windows x64 installer from [GitHub Releases](https://github.com/Meidios/ZipMerge/releases). The same page provides checksums, complete third-party notices, and corresponding source archives. The project's own code is MIT licensed; bundled third-party components retain their respective terms.
 
-ZipMerge is free and open source. No sign-in is required. In **Settings → Updates**, choose Automatic, Tencent Cloud or GitHub. Automatic mode compares signed versions from both sources. ZipMerge checks the installer length and SHA-256 before installation. Export your work before restarting. You can also download the installer from GitHub Releases.
+ZipMerge is free and open source. No sign-in is required. In **Settings → Updates**, choose Automatic, Tencent Cloud or GitHub. Automatic mode compares signed versions from both sources. You can also download the installer from GitHub Releases.
+
+On Windows installations that support one-click updates, choose **Update now** in the release notes. ZipMerge downloads and verifies the installer, saves your workspace, stops running tasks, installs the update, and restarts. If the installer is already verified, choose **Restart to update**. Your tabs and export drafts reopen after the restart. You'll need to enter passwords again for encrypted content. If your version still uses the setup wizard, export any work you want to keep before updating.
 
 The installer targets the current user and does not require administrator privileges. Manage shell integration in the app settings. On Windows 11, classic context-menu entries appear under **Show more options**. Setting ZipMerge as the default archive handler requires confirmation in Windows settings; it does not silently replace existing defaults.
 

@@ -2897,6 +2897,10 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
       <translation>下載期間可繼續工作。安裝程式驗證通過後，可選擇立即安裝或稍後安裝。</translation>
     </message>
     <message>
+      <source>下载期间可继续工作。校验完成后，点击「重启更新」进入安装流程。</source>
+      <translation>下載期間可繼續工作。驗證完成後，按下「重新啟動以更新」進入安裝流程。</translation>
+    </message>
+    <message>
       <source>立即下载</source>
       <translation>立即下載</translation>
     </message>
@@ -2979,6 +2983,10 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
     <message>
       <source>Meidios 签名更新 · Windows x64 · 正式版</source>
       <translation>Meidios 簽署更新 · Windows x64 · 正式版</translation>
+    </message>
+    <message>
+      <source>大小：{0}</source>
+      <translation>大小：{0}</translation>
     </message>
     <message>
       <source>此版本未配置有效的签名更新源，在线更新已停用。</source>
@@ -3201,6 +3209,98 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
     <message>
       <source>无法确认文件身份，请另存为：{0}</source>
       <translation>無法確認檔案身分，請另存為：{0}</translation>
+    </message>
+    <message>
+      <source>一键更新仅适用于已安装的 Windows 版本。</source>
+      <translation>一鍵更新僅適用於已安裝的 Windows 版本。</translation>
+    </message>
+    <message>
+      <source>保存工作区或停止任务超时，已中止更新。</source>
+      <translation>儲存工作區或停止工作逾時，已中止更新。</translation>
+    </message>
+    <message>
+      <source>工作区已变化，请重新确认关闭。</source>
+      <translation>工作區已變更，請重新確認關閉。</translation>
+    </message>
+    <message>
+      <source>工作区恢复不可用，已中止更新。</source>
+      <translation>無法復原工作區，已中止更新。</translation>
+    </message>
+    <message>
+      <source>已检查的来源没有新版。{0}</source>
+      <translation>已檢查的來源沒有新版。{0}</translation>
+    </message>
+    <message>
+      <source>开始更新将关闭设置，未保存的设置会丢失。</source>
+      <translation>開始更新將關閉設定，未儲存的設定會遺失。</translation>
+    </message>
+    <message>
+      <source>无法保存更新恢复状态。</source>
+      <translation>無法儲存更新復原狀態。</translation>
+    </message>
+    <message>
+      <source>无法启动更新助手：{0}</source>
+      <translation>無法啟動更新助手：{0}</translation>
+    </message>
+    <message>
+      <source>无法完成更新准备：{0}</source>
+      <translation>無法完成更新準備：{0}</translation>
+    </message>
+    <message>
+      <source>无法定位更新缓存目录。</source>
+      <translation>找不到更新快取目錄。</translation>
+    </message>
+    <message>
+      <source>更新助手已退出。</source>
+      <translation>更新助手已結束。</translation>
+    </message>
+    <message>
+      <source>更新助手未就绪，请检查安装位置和安装包。</source>
+      <translation>更新助手尚未就緒，請檢查安裝位置和安裝程式。</translation>
+    </message>
+    <message>
+      <source>更新已取消。</source>
+      <translation>已取消更新。</translation>
+    </message>
+    <message>
+      <source>更新来源已更改，请重新检查。</source>
+      <translation>更新來源已變更，請重新檢查。</translation>
+    </message>
+    <message>
+      <source>查看更新</source>
+      <translation>檢視更新</translation>
+    </message>
+    <message>
+      <source>校验完成后将自动保存工作区、停止当前任务并重启安装。加密内容需重新输入密码。</source>
+      <translation>驗證完成後將自動儲存工作區、停止目前工作並重新啟動安裝。加密內容需重新輸入密碼。</translation>
+    </message>
+    <message>
+      <source>正在保存工作区…</source>
+      <translation>正在儲存工作區…</translation>
+    </message>
+    <message>
+      <source>正在停止后台任务并重启…</source>
+      <translation>正在停止背景工作並重新啟動…</translation>
+    </message>
+    <message>
+      <source>正在重启并安装更新…</source>
+      <translation>正在重新啟動並安裝更新…</translation>
+    </message>
+    <message>
+      <source>立即更新</source>
+      <translation>立即更新</translation>
+    </message>
+    <message>
+      <source>请先关闭当前对话框，再重启更新。</source>
+      <translation>請先關閉目前的對話方塊，再重新啟動以更新。</translation>
+    </message>
+    <message>
+      <source>部分来源检查失败：{0}</source>
+      <translation>部分來源檢查失敗：{0}</translation>
+    </message>
+    <message>
+      <source>上次更新未完成，已保留安装包，可重新检查更新。</source>
+      <translation>上次更新未完成，已保留安裝程式，可重新檢查更新。</translation>
     </message>
   </context>
 </TS>

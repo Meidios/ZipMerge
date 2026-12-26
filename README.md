@@ -45,7 +45,7 @@ ZipMerge 是面向 Windows 的多压缩包合并与整理工具。把多个压�
 | 平台 | Windows 10 / 11，x64；主要在 Windows 11 验证 |
 | 界面语言 | 默认跟随系统；可在「设置 → 常规」选择简体中文、繁體中文或 English，重启后生效 |
 | 实现 | Python 3.13、PySide6 / Qt Widgets、Pillow、独立 7-Zip 引擎 |
-| 当前版本 | [0.1.30 正式版](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.30) |
+| 当前版本 | [0.1.31 正式版](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.31) |
 
 RAR 仅作只读输入，不支持生成 RAR；加密 RAR、多卷 RAR及恢复记录尚未专项验证。音视频格式能否播放取决于 Qt Multimedia 随附的 FFmpeg 后端及素材编码，不能保证所有编码均可预览。
 
@@ -53,7 +53,9 @@ RAR 仅作只读输入，不支持生成 RAR；加密 RAR、多卷 RAR及恢复�
 
 从 [GitHub Releases](https://github.com/Meidios/ZipMerge/releases) 下载 Windows x64 安装包；同页提供校验和、完整第三方许可与对应源码资料包。软件自有源码采用 MIT，安装包中第三方组件仍保留各自许可。
 
-ZipMerge 免费开源，无需登录。打开「设置 → 更新」可阅读离线记录，选择自动、腾讯云或 GitHub。自动模式比较两端已验签的版本，下载后复核安装包长度与 SHA-256。请先导出需要保留的会话，再选择重启更新。也可从上方 GitHub Releases 手动下载安装包。
+ZipMerge 免费开源，无需登录。打开「设置 → 更新」可阅读离线记录，选择自动、腾讯云或 GitHub。自动模式比较两端已验签的版本。也可从上方 GitHub Releases 手动下载安装包。
+
+支持一键更新的 Windows 安装版会在更新说明中提供「立即更新」。确认后，ZipMerge 会下载并校验安装包，保存工作区，停止当前任务，安装并重启。已有校验通过的安装包时，选择「重启更新」即可。重启后会恢复标签页和导出草稿。加密内容需重新输入密码。若当前版本仍使用安装向导，请先导出要保留的会话。
 
 安装版面向当前用户，不要求管理员权限。系统集成通过程序设置管理；Windows 11 的经典右键项位于“显示更多选项”。设为默认打开程序需要你在 Windows 系统设置中确认，ZipMerge 不会静默抢占已有默认程序。
 

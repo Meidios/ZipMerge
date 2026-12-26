@@ -113,6 +113,7 @@ class UpdatesPage(QScrollArea):
         self.source.setCurrentIndex(max(0, self.source.findData(settings.value(KEY_UPDATE_SOURCE, "auto"))))
         self.source.setAccessibleName(tr("更新来源"))
         self.source.setEnabled(checker.policy is not None)
+        self.source.currentIndexChanged.connect(self._source_changed)
         top.addLayout(WrappingRow.widgets(ParagraphLabel(tr("更新来源")), self.source))
         top.addWidget(ParagraphLabel(tr("Meidios 签名更新 · Windows x64 · 正式版")))
         self.status = ParagraphLabel()
@@ -138,21 +139,25 @@ class UpdatesPage(QScrollArea):
         self.history.notes.document().documentLayout().documentSizeChanged.connect(self.fit_notes)
         self.history.versions.currentIndexChanged.connect(lambda: self.verticalScrollBar().setValue(0))
 
+    def _source_changed(self):
+        self.checker.source_changed(self.source.currentData())
+
     def _activate(self):
         if self.checker.downloading:
             self.checker.cancel_download()
         else:
-            self.checker.activate(manual=True)
+            self.checker.activate()
 
     def _refresh_action(self):
         checker = self.checker
+        self.source.setEnabled(checker.policy is not None and not checker.busy)
         self.check.setEnabled(checker.policy is not None and not checker.busy)
         self.check.setText(tr("正在检查…") if checker.state == "checking" else tr("检查更新"))
-        self.action.setVisible(bool(checker.action_label()) and checker.state != "verifying")
+        self.action.setVisible(bool(checker.action_label()) and (not checker.busy or checker.downloading))
         if checker.downloading:
             self.action.setText(tr("取消下载") + " · " + checker.action_label())
         elif checker.state == "available" and checker.release.installer:
-            self.action.setText(tr("立即下载"))
+            self.action.setText(tr("查看更新"))
         else:
             self.action.setText(checker.action_label())
 

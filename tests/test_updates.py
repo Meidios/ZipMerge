@@ -224,7 +224,9 @@ class UpdateUITests(unittest.TestCase):
             else:
                 consume(metadata())
             done("", False)
-        with patch.object(self.u, "_get", side_effect=fetch):
+        with patch.object(self.u, "_get", side_effect=fetch), patch.object(
+            self.u, "_offer", side_effect=lambda release: self.u._download(release)
+        ):
             self.u.check(source="auto")
             self.u.activate()
             self.wait_until_idle()
@@ -232,6 +234,15 @@ class UpdateUITests(unittest.TestCase):
             self.assertEqual(self.u.cache_path.read_bytes(), BODY)
             self.assertEqual(urls[-2:], [parse(metadata()).installer.url, github_installer("0.1.11")])
             self.assertFalse(list(self.u.cache_path.parent.glob("*.part")))
+
+    def test_update_capsule_opens_signed_notes_before_download(self):
+        release = parse(metadata())
+        self.u.release = release
+        self.u._transition("available", "")
+        with patch.object(self.u, "_offer") as offer, patch.object(self.u, "_download") as download:
+            self.u.activate()
+            offer.assert_called_once_with(release)
+            download.assert_not_called()
 
     def test_unavailable_or_invalid_feed_never_supplies_download(self):
         def fetch(url, limit, consume, done):
@@ -307,13 +318,56 @@ class UpdateUITests(unittest.TestCase):
     def test_update_and_dismiss_are_distinct(self):
         release = parse(metadata())
         with patch.object(self.u, "_download") as download:
-            self.click("暂不下载")
+            self.u.release = release
+            self.click("稍后")
             self.u._offer(release)
             download.assert_not_called()
             self.assertFalse(self.window.settings.contains(KEY_UPDATE_SKIPPED))
-            self.click("立即下载")
+            self.click("立即更新")
             self.u._offer(release)
             download.assert_called_once_with(release, manual=True)
+
+    def test_escape_and_outside_press_do_not_authorize_update(self):
+        from PySide6.QtTest import QTest
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtCore import QEvent
+        self.u.release = parse(metadata())
+        self.u._transition("available", "")
+        def outside():
+            dialog = self.app.activeModalWidget()
+            point = dialog.frameGeometry().topLeft() - QPoint(10, 10)
+            event = QMouseEvent(QEvent.Type.MouseButtonPress, QPoint(1, 1), point,
+                                Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
+            self.app.sendEvent(self.window, event)
+        with patch.object(self.u, "_download") as download:
+            for dismiss in (lambda: QTest.keyClick(self.app.activeModalWidget(), Qt.Key_Escape), outside):
+                QTimer.singleShot(0, dismiss)
+                self.u.activate()
+                self.assertEqual(self.u.state, "available")
+            download.assert_not_called()
+
+    def test_retry_still_shows_signed_offer_and_can_be_dismissed(self):
+        self.u.release = parse(metadata())
+        self.u._transition("failed", "offline")
+        with patch.object(self.u, "_download") as download:
+            self.click("稍后")
+            self.u.activate()
+            download.assert_not_called()
+            self.click("立即更新")
+            self.u.activate()
+            download.assert_called_once_with(self.u.release, manual=True)
+
+    def test_missing_cache_location_leaves_a_retryable_error(self):
+        self.u.release = parse(metadata())
+        self.u._transition("available", "")
+        with patch.object(QStandardPaths, "writableLocation", return_value=""), patch.object(self.u, "_get") as get:
+            self.click("立即更新")
+            self.u.activate()
+            get.assert_not_called()
+            self.assertEqual(self.u.state, "failed")
+            self.assertIn("缓存目录", self.u.status)
+            self.assertIsNotNone(self.u.release)
 
     def test_check_errors_and_no_update(self):
         def stub(error, body):
@@ -362,6 +416,123 @@ class UpdateUITests(unittest.TestCase):
                 self.u.startup()
                 self.assertEqual(history.call_count, 1)
 
+    def test_completed_upgrade_removes_its_cached_installer(self):
+        path = self.u.cache_path.with_name('ZipMerge-Setup-0.1.15.exe')
+        path.parent.mkdir(parents=True)
+        path.write_bytes(BODY)
+        self.window.settings.set_value(update_checker.KEY_LAST_RUN_VERSION, "0.1.14")
+        self.window.settings.set_value(update_checker.KEY_UPDATE_CACHED_VERSION, "0.1.15")
+        self.window.settings.set_value(update_checker.KEY_UPDATE_AUTO, False)
+        with patch.object(update_checker, "HistoryDialog"), patch.object(update_checker, "__version__", "0.1.15"):
+            self.u.startup()
+        self.assertFalse(path.exists())
+        self.assertEqual(self.window.settings.value(update_checker.KEY_UPDATE_CACHED_VERSION, "x"), "")
+        self.assertEqual(self.window.settings.value(update_checker.KEY_UPDATE_CLEANUP_PENDING, "x"), "")
+
+    def test_cached_installer_survives_without_a_confirmed_upgrade(self):
+        path = self.u.cache_path.with_name('ZipMerge-Setup-0.1.15.exe')
+        path.parent.mkdir(parents=True)
+        path.write_bytes(BODY)
+        self.window.settings.set_value(update_checker.KEY_LAST_RUN_VERSION, "0.1.15")
+        self.window.settings.set_value(update_checker.KEY_UPDATE_CACHED_VERSION, "0.1.15")
+        self.window.settings.set_value(update_checker.KEY_UPDATE_AUTO, False)
+        with patch.object(update_checker, "__version__", "0.1.15"):
+            self.u.startup()
+        self.assertTrue(path.exists())
+        self.assertEqual(self.window.settings.value(update_checker.KEY_UPDATE_CACHED_VERSION, "x"), "0.1.15")
+
+    def test_cached_installer_cleanup_retries_a_short_windows_lock(self):
+        path = self.u.cache_path.with_name('ZipMerge-Setup-0.1.15.exe')
+        path.parent.mkdir(parents=True)
+        path.write_bytes(BODY)
+        self.window.settings.set_value(update_checker.KEY_LAST_RUN_VERSION, "0.1.14")
+        self.window.settings.set_value(update_checker.KEY_UPDATE_CACHED_VERSION, "0.1.15")
+        self.window.settings.set_value(update_checker.KEY_UPDATE_AUTO, False)
+        original_unlink = Path.unlink
+        calls = []
+
+        def unlink(target, *, missing_ok=False):
+            calls.append(path)
+            if len(calls) == 1:
+                raise OSError("installer is still running")
+            return original_unlink(target, missing_ok=missing_ok)
+
+        with (patch.object(update_checker, "HistoryDialog"),
+              patch.object(update_checker, "__version__", "0.1.15"),
+              patch.object(Path, "unlink", new=unlink),
+              patch.object(QTimer, "singleShot", side_effect=lambda _delay, callback: callback())):
+            self.u.startup()
+        self.assertGreaterEqual(len(calls), 2)
+        self.assertFalse(path.exists())
+        self.assertEqual(self.window.settings.value(update_checker.KEY_UPDATE_CLEANUP_PENDING, "x"), "")
+
+    def test_cleanup_retry_protects_later_target(self):
+        s = self.window.settings
+        path = self.u.cache_path
+        path.parent.mkdir(parents=True)
+        path.write_bytes(BODY)
+        newer = path.with_name("ZipMerge-Setup-0.1.11.exe")
+        newer.write_bytes(b"keep")
+        s.set_value(update_checker.KEY_UPDATE_CLEANUP_PENDING, "0.1.10")
+        s.set_value(update_checker.KEY_UPDATE_CACHED_VERSION, "0.1.10")
+        with patch.object(Path, "unlink", side_effect=PermissionError()), patch.object(QTimer, "singleShot") as later:
+            self.u._cleanup_update_cache()
+        s.set_value(update_checker.KEY_UPDATE_CACHED_VERSION, "0.1.11")
+        later.call_args.args[1]()
+        self.assertEqual(newer.read_bytes(), b"keep")
+        self.assertEqual(s.value(update_checker.KEY_UPDATE_CACHED_VERSION), "0.1.11")
+
+    def test_partial_status_and_source_invalidation(self):
+        from zipmerge.ui.settings_info import UpdatesPage
+        page = UpdatesPage(self.u, self.window.settings)
+        self.addCleanup(page.deleteLater)
+        def fetch(url, limit, consume, done):
+            consume(metadata("0.1.10"))
+            done("503" if url == GITHUB_API else "", False)
+        with patch.object(self.u, "_get", side_effect=fetch):
+            self.u.check(source="auto")
+            self.assertIn("GitHub", self.u.status)
+            self.assertIn("503", self.u.status)
+        self.u.release = parse(metadata())
+        self.u._transition("available", "")
+        page.source.setCurrentIndex(page.source.findData("github"))
+        self.assertEqual(self.u.state, "idle")
+        self.assertIsNone(self.u.release)
+        self.assertFalse(self.u._mirrors)
+
+    def test_user_download_reuse_copies_and_never_launches_original(self):
+        self.u.release = parse(metadata())
+        cached = self.u.cache_path
+        original = self.root / cached.name
+        original.write_bytes(BODY)
+        self.u._confirmed = True
+        with patch.object(self.u, "_get") as fetch:
+            self.u._download(self.u.release)
+            self.wait_until_idle()
+            fetch.assert_not_called()
+        self.assertEqual(cached.read_bytes(), BODY)
+        self.assertFalse(original.samefile(cached))
+        self.assertEqual(original.read_bytes(), BODY)
+
+    def test_disk_error_is_local_and_off_gui_thread(self):
+        from zipmerge.ui import update_storage
+        self.u.release = parse(metadata())
+        self.u._mirrors = ("cos", "github")
+        threads = []
+        def broken(*args):
+            threads.append(threading.get_ident())
+            raise OSError("disk full")
+        with patch.object(update_storage, "commit", side_effect=broken), patch.object(self.u, "_get") as get:
+            self.u._download(self.u.release)
+            write, finish = get.call_args.args[-2:]
+            write(BODY)
+            finish("", False)
+            self.wait_until_idle()
+            get.assert_called_once()
+        self.assertNotIn(threading.get_ident(), threads)
+        self.assertIn("disk full", self.u.status)
+        self.assertFalse(list(self.u.cache_path.parent.iterdir()))
+
     def wait_until_idle(self):
         loop = QEventLoop()
         def changed():
@@ -378,6 +549,7 @@ class UpdateUITests(unittest.TestCase):
 
     def test_cache_requires_fresh_metadata_version_size_and_digest(self):
         release = parse(metadata())
+        self.u.release = release
         self.u.cache_path.parent.mkdir(parents=True)
         self.u.cache_path.write_bytes(BODY)
         self.window.settings.set_value(update_checker.KEY_UPDATE_CACHED_VERSION, release.version)
@@ -387,16 +559,14 @@ class UpdateUITests(unittest.TestCase):
             done("", False)
 
         with (patch.object(update_checker, "__version__", "0.1.10"),
-              patch.object(self.u, "_get", side_effect=fetch), patch.object(self.u, "_offer_install") as prompt,
+              patch.object(self.u, "_get", side_effect=fetch),
               patch.object(self.u, "_offer") as offer):
             self.u.check()
             self.wait_until_idle()
             self.assertEqual(self.u.state, "ready")
-            prompt.assert_not_called()
             self.u.check(manual=True)
             self.wait_until_idle()
-            prompt.assert_called_once()
-            offer.assert_not_called()
+            offer.assert_called_once_with(release)
             with patch.object(self.u, "_get", side_effect=lambda *args: args[-1]("offline", False)):
                 self.u.check(manual=True, inline=True)
                 self.assertEqual(self.u.action_label(), "")
@@ -420,7 +590,8 @@ class UpdateUITests(unittest.TestCase):
         with patch.object(self.u, "_get") as fetch:
             self.u.release = release
             self.u._transition("available", "")
-            page.action.click()
+            with patch.object(self.u, "_offer", side_effect=lambda target: self.u._download(target)):
+                page.action.click()
             consume, finish = fetch.call_args.args[-2:]
             consume(BODY[:len(BODY)//2])
             self.assertIn("50%", page.action.text())
@@ -430,36 +601,30 @@ class UpdateUITests(unittest.TestCase):
             consume(BODY[len(BODY)//2:])
             finish("", False)
             self.assertEqual(self.u.state, "verifying")
-            self.u.state_changed.connect(lambda: self.click("稍后安装") if self.u.state == "ready" else None)
             self.wait_until_idle()
             self.assertEqual(page.action.text(), "重启更新")
             self.assertTrue(self.u.cache_path.is_file())
 
-    def test_only_allow_install_with_verified_handle_and_closed_window(self):
+    def test_only_prepare_with_verified_handle_and_no_implicit_commit(self):
         self.u.release = parse(metadata())
         path = self.u.cache_path
         path.parent.mkdir(parents=True)
         path.write_bytes(BODY)
         self.u._transition("ready", "")
-        locked = []
-        def confirmed():
-            self.u.launch_installer()
+        ticket = Mock()
+        def prepare(path, release, cancelled):
             if os.name == "nt":
-                try:
-                    with path.open("r+b"):
-                        pass
-                except PermissionError:
-                    locked.append(True)
-            self.u.shutdown()
-            self.u.launch_installer()
-        self.u.install_verified.connect(confirmed)
-        with patch.object(update_checker.QDesktopServices, "openUrl", return_value=True) as launch:
+                with self.assertRaises(PermissionError):
+                    path.open("r+b").close()
+            return ticket
+        received = []
+        self.u.install_verified.connect(lambda job: (received.append(job), self.u._transition("ready", "")))
+        with patch.object(update_checker, "prepare", side_effect=prepare) as launch:
             self.u.verify_for_install()
             self.wait_until_idle()
-            self.u.launch_installer()
-            launch.assert_called_once_with(QUrl.fromLocalFile(str(path)))
-        if os.name == "nt":
-            self.assertEqual(locked, [True])
+            launch.assert_called_once()
+        self.assertEqual(received, [ticket])
+        ticket.finish.assert_not_called()
         path.write_bytes(b"unlocked")
 
     def proxy_connection(self):
@@ -626,9 +791,10 @@ class UpdateUITests(unittest.TestCase):
                 return super().get(local)
 
         self.u.network = LoopbackNetwork(self.u)
+        self.u.release = parse(metadata())
         path = self.u.cache_path
         with (patch.object(QStandardPaths, "writableLocation", return_value=str(self.root)),
-              patch.object(update_checker.QDesktopServices, "openUrl", return_value=True) as launch,
+              patch.object(update_checker, "prepare") as launch,
               patch.object(self.u, "_error") as error):
             for case in ("ok", "wrong_digest", "truncated", "oversize", "redirect", "missing", "forbidden", "limited", "cancel"):
                 with self.subTest(case=case):
