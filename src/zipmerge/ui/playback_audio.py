@@ -2,7 +2,7 @@
 
 import os
 
-from PySide6.QtCore import QByteArray, QObject, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QByteArray, QCoreApplication, QEvent, QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtMultimedia import (
     QAudio, QAudioBuffer, QAudioBufferOutput, QAudioOutput, QAudioSink, QMediaDevices, QMediaPlayer,
 )
@@ -58,7 +58,8 @@ class PreviewAudioOutput(QAudioOutput):
         return PREROLL_US // 1000 if self._tap is not None else 0
 
     def _connect_buffers(self):
-        self._relay = _BufferRelay(self._tap)
+        # A write failure can retire the tap while the relay is delivering PCM.
+        self._relay = _BufferRelay(self)
         self._relay.received.connect(self._receive)
         self._tap.audioBufferReceived.connect(self._relay.received, Qt.ConnectionType.QueuedConnection)
 
@@ -77,9 +78,12 @@ class PreviewAudioOutput(QAudioOutput):
     def reset(self):
         self._flush()
         if self._tap is not None:
+            tap, self._tap = self._tap, None
             self._player.setAudioBufferOutput(None)
-            self._tap.deleteLater()
-            self._tap = None
+            # Qt 6.10.2 can detach the player's current output in the old tap's
+            # destructor. Finish just this deletion before a cache hit rebinds it.
+            tap.deleteLater()
+            QCoreApplication.sendPostedEvents(tap, QEvent.Type.DeferredDelete)
         if self._sink is not None:
             self._sink.deleteLater()
             self._sink = None

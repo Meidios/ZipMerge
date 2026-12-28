@@ -20,6 +20,8 @@ if os.name == "nt":
     PTR = C.c_void_p
     CALLBACK = C.WINFUNCTYPE
     S_OK, S_FALSE = 0, 1
+    DRAGDROP_S_DROP, DRAGDROP_S_CANCEL = 0x40100, 0x40101
+    WM_MOUSEMOVE, WM_LBUTTONUP, MK_LBUTTON = 0x0200, 0x0202, 1
     E_NOINTERFACE, E_NOTIMPL = -2147467262, -2147467263
     E_FAIL, E_ABORT = -2147467259, -2147467260
     DV_E_FORMATETC, DV_E_LINDEX, DV_E_TYMED = -2147221404, -2147221400, -2147221399
@@ -43,6 +45,10 @@ if os.name == "nt":
     user.RegisterClipboardFormatW.restype = W.UINT
     user.GetAsyncKeyState.argtypes = [C.c_int]
     user.GetAsyncKeyState.restype = C.c_short
+    user.GetCapture.argtypes = []
+    user.GetCapture.restype = W.HWND
+    user.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
+    user.PostMessageW.restype = W.BOOL
     kernel.GlobalAlloc.argtypes = [W.UINT, C.c_size_t]
     kernel.GlobalAlloc.restype = PTR
     kernel.GlobalLock.argtypes = [PTR]
@@ -195,27 +201,65 @@ if os.name == "nt":
         def __init__(self, data, process_events):
             self.data = data
             self.process_events = process_events
+            self.capture = None
+            self.pending_move = self.pending_release = None
             super().__init__(IID_SOURCE, [
                 ([W.BOOL, W.DWORD], self._continue),
                 ([W.DWORD], lambda *_: 0x40102),
             ])
 
-        def _continue(self, _this, escape, _keys):
+        def defer_input(self, address):
+            # A target can request CF_HDROP inside DragEnter. While it waits,
+            # the nested Qt loop would consume messages meant for DoDragDrop.
+            if not self.data.rendering or not self.capture or self.pending_release:
+                return False
+            msg = W.MSG.from_address(address)
+            if msg.hWnd != self.capture or msg.message not in (WM_MOUSEMOVE, WM_LBUTTONUP):
+                return False
+            if user.GetCapture() != self.capture:
+                return False
+            event = (msg.hWnd, msg.message, msg.wParam, msg.lParam)
+            if msg.message == WM_LBUTTONUP:
+                self.pending_release = event
+            elif msg.wParam & MK_LBUTTON:
+                self.pending_move = event
+            else:
+                return False
+            return True
+
+        def _continue(self, _this, escape, keys):
             if escape or self.data.failed:
-                return 0x40101  # DRAGDROP_S_CANCEL
+                return DRAGDROP_S_CANCEL
+            deferred = self.pending_move or self.pending_release
+            if deferred and user.GetCapture() != self.capture:
+                return DRAGDROP_S_CANCEL
+            if not keys & MK_LBUTTON:
+                return DRAGDROP_S_DROP
+            if deferred:
+                # Return the last movement, then the original release, one per
+                # OLE iteration so DragOver can negotiate the final destination.
+                if not user.PostMessageW(*deferred):
+                    return DRAGDROP_S_CANCEL
+                if self.pending_move:
+                    self.pending_move = None
+                else:
+                    self.pending_release = None
+                return S_OK
             if not user.GetAsyncKeyState(1) & 0x8000:
-                return 0x40100  # DRAGDROP_S_DROP
+                return DRAGDROP_S_DROP
+            self.capture = user.GetCapture()
             self.process_events()
             return S_OK
 
-    def drag_files(private, prepare, process_events) -> None:
+    def drag_files(private, prepare, process_events, watch_input) -> None:
         ole.OleInitialize(None)
         data = source = None
         try:
             data = DelayedFileDataObject(private, prepare)
             source = _DropSource(data, process_events)
             effect = W.DWORD()
-            ole.DoDragDrop(data.pointer, source.pointer, 1, C.byref(effect))
+            with watch_input(source.defer_input):
+                ole.DoDragDrop(data.pointer, source.pointer, 1, C.byref(effect))
             if data.error:
                 raise data.error
             if source.error:

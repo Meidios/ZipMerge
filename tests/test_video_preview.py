@@ -13,8 +13,9 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QUrl  # noqa: E402
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink  # noqa: E402
+from PySide6.QtCore import Qt, QUrl  # noqa: E402
+from PySide6.QtGui import QImage  # noqa: E402
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoFrame, QVideoSink  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from zipmerge.core import MergeSession  # noqa: E402
@@ -87,6 +88,34 @@ class VideoPreviewWidgetTests(unittest.TestCase):
         self.assertNotEqual(self.preview._output.isMuted(), initial)
         self.preview.toggle_muted()
         self.assertEqual(self.preview._output.isMuted(), initial)
+
+    def test_same_size_first_frame_keeps_video_available_for_replay(self) -> None:
+        # After a rapid switch the display can still have the previous video's size.
+        image = QImage(320, 180, QImage.Format.Format_RGB32)
+        image.fill(Qt.GlobalColor.black)
+        self.preview._video.videoSink().setVideoFrame(QVideoFrame(image))
+        QApplication.processEvents()
+        self.assertEqual(self.preview._frame_size, (0, 0))
+
+        source = self.preview._source = Path("新镜头.mp4")
+        sink = self.preview._input_sink = QVideoSink(self.preview)
+        sink.videoFrameChanged.connect(self.preview._queue_frame, Qt.ConnectionType.QueuedConnection)
+        details = []
+        self.preview.details_changed.connect(lambda w, h, ms: details.append((w, h)))
+        image.fill(Qt.GlobalColor.white)
+        sink.setVideoFrame(QVideoFrame(image))
+        QApplication.processEvents()
+        self.preview._on_media_status(QMediaPlayer.MediaStatus.EndOfMedia)
+        self.assertEqual(self.preview.source, source)
+        self.assertEqual(details, [(320, 180)])
+
+    def test_video_without_a_valid_frame_still_reports_an_error(self) -> None:
+        errors = []
+        self.preview.error_occurred.connect(errors.append)
+        self.preview._source = Path("无画面.mp4")
+        self.preview._on_media_status(QMediaPlayer.MediaStatus.EndOfMedia)
+        self.assertIsNone(self.preview.source)
+        self.assertEqual(len(errors), 1)
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "需要测试环境提供 ffmpeg")
     @unittest.skipUnless(video_backend_available(), "无 QtMultimedia 视频后端")

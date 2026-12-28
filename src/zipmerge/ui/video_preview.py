@@ -334,10 +334,11 @@ class VideoPreview(QWidget):
         size = self._video.videoSink().videoSize()
         if size.isEmpty() or self._source is None:
             return
-        self._frame_size = (size.width(), size.height())
-        self.details_changed.emit(
-            self._frame_size[0], self._frame_size[1], self._player.duration()
-        )
+        dimensions = (size.width(), size.height())
+        if self._frame_size == dimensions:
+            return
+        self._frame_size = dimensions
+        self.details_changed.emit(*dimensions, self._player.duration())
 
     def _seek(self, position):
         if self._input_sink is not None:
@@ -371,8 +372,13 @@ class VideoPreview(QWidget):
     def _queue_frame(self, frame):
         if self._input_sink is None or self.sender() is not self._input_sink or not frame.isValid():
             return
-        if self._paused_at is not None or self._video.videoSink().videoSize().isEmpty():
-            self._video.videoSink().setVideoFrame(frame)
+        display = self._video.videoSink()
+        first_frame = self._frame_size == (0, 0)
+        if first_frame or self._paused_at is not None or display.videoSize().isEmpty():
+            display.setVideoFrame(frame)
+            # A same-size first frame after a quick switch may not emit videoSizeChanged.
+            if first_frame:
+                self._on_video_size()
             return
         # Match only the extra PCM preroll. Silent video follows Qt's direct path.
         self._frames.append((monotonic() + self._output.preroll_ms / 1000, frame))

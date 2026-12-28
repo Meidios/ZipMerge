@@ -104,6 +104,76 @@ class NativeDragTests(unittest.TestCase):
         obj = self.object(prepare)
         self.assertEqual(self.get(obj, fmt)[0], 0)
 
+    def test_slow_drag_returns_release_to_ole_before_committing_the_drop(self):
+        from zipmerge.ui.drag_export import _DragInputFilter
+
+        n = self.n
+        last_move = n.W.MSG(123, 0x0200, 1, 0x100020)
+        up = n.W.MSG(123, 0x0202, 0, 0x100021)
+
+        def prepare():
+            # Qt dispatches these messages while DragEnter is waiting for CF_HDROP.
+            for msg in (n.W.MSG(123, 0x0200, 1, 1), last_move, up):
+                self.assertEqual(
+                    observer.nativeEventFilter(b"windows_generic_MSG", C.addressof(msg)),
+                    (True, 0),
+                )
+            key.return_value = 0
+            path = self.root / "首拖.bin"
+            path.write_bytes(b"complete")
+            return (path,)
+
+        obj = self.object(prepare)
+        source = n._DropSource(obj, mock.Mock())
+        self.addCleanup(source.release)
+        observer = _DragInputFilter(source.defer_input)
+        query = n.com_method(source.pointer, 3, n.HRESULT, n.W.BOOL, n.W.DWORD)
+        with mock.patch.object(n.user, "GetCapture", return_value=123), \
+             mock.patch.object(n.user, "PostMessageW", return_value=1) as post, \
+             mock.patch.object(n.user, "GetAsyncKeyState", return_value=0x8000) as key:
+            self.assertEqual(query(source.pointer, False, 1), n.S_OK)
+            self.assertFalse(source.defer_input(C.addressof(up)))
+            self.assertEqual(self.get(obj, n.Format(15, None, 1, -1, 1))[0], 0, obj.error)
+            post.assert_not_called()
+            # OLE still reports MK_LBUTTON until it receives the original release.
+            self.assertEqual(query(source.pointer, False, 1), n.S_OK)
+            self.assertEqual(query(source.pointer, False, 1), n.S_OK)
+            self.assertEqual(query(source.pointer, False, 0), 0x40100)
+            self.assertEqual(post.call_args_list, [
+                mock.call(123, 0x0200, 1, 0x100020),
+                mock.call(123, 0x0202, 0, 0x100021),
+            ])
+
+    def test_deferred_drag_release_never_reaches_another_window_or_a_cancelled_drag(self):
+        n = self.n
+        with mock.patch.object(n.user, "GetCapture", return_value=123) as capture, \
+             mock.patch.object(n.user, "PostMessageW", return_value=1) as post, \
+             mock.patch.object(n.user, "GetAsyncKeyState", return_value=0x8000):
+            for reason in ("escape", "failed", "lost capture", "already released", "post failed"):
+                with self.subTest(reason=reason):
+                    post.reset_mock()
+                    post.return_value = reason != "post failed"
+                    capture.return_value = 123
+                    source = n._DropSource(self.object(mock.Mock()), mock.Mock())
+                    self.addCleanup(source.release)
+                    self.assertEqual(source._continue(None, False, 1), n.S_OK)
+                    source.data.rendering = True
+                    other = n.W.MSG(999, 0x0202, 0, 1)
+                    self.assertFalse(source.defer_input(C.addressof(other)))
+                    up = n.W.MSG(123, 0x0202, 0, 2)
+                    self.assertTrue(source.defer_input(C.addressof(up)))
+                    source.data.rendering = False
+                    source.data.failed = reason == "failed"
+                    if reason == "lost capture":
+                        capture.return_value = 456
+                    released = reason == "already released"
+                    result = source._continue(None, reason == "escape", 0 if released else 1)
+                    self.assertEqual(result, 0x40100 if released else 0x40101)
+                    if reason == "post failed":
+                        post.assert_called_once()
+                    else:
+                        post.assert_not_called()
+
     def test_native_data_request_uses_real_archive_worker_and_session_cache(self):
         from PySide6.QtWidgets import QApplication, QWidget
         from zipmerge.core import MergeSession, build_target_drag_root

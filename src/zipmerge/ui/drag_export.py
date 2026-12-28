@@ -11,7 +11,9 @@ import uuid
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QEventLoop, QMimeData, QStandardPaths, QThread, Qt, QUrl, Signal
+from PySide6.QtCore import (
+    QAbstractNativeEventFilter, QEventLoop, QMimeData, QStandardPaths, QThread, Qt, QUrl, Signal,
+)
 from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import (
     QApplication,
@@ -182,6 +184,26 @@ class DragProgressDialog(QDialog):
         event.ignore()
 
 
+class _DragInputFilter(QAbstractNativeEventFilter):
+    """Keep input taken by Qt during a native drag in the same OLE session."""
+
+    def __init__(self, defer_input):
+        super().__init__()
+        self._defer_input = defer_input
+
+    def __enter__(self):
+        QApplication.instance().installNativeEventFilter(self)
+        return self
+
+    def __exit__(self, *_):
+        QApplication.instance().removeNativeEventFilter(self)
+
+    def nativeEventFilter(self, kind, message):
+        if kind == b"windows_generic_MSG" and self._defer_input(int(message)):
+            return True, 0
+        return False
+
+
 class DragExportController:
     """每个树视图持有一个控制器，并缓存最近一次相同选择的物化结果。"""
 
@@ -200,7 +222,9 @@ class DragExportController:
             private = {str(name): bytes(mime.data(name)) for name in mime.formats()
                        if str(name).startswith("application/x-zipmerge-")}
             try:
-                drag_files(private, lambda: self._prepare_paths(root, signature), QApplication.processEvents)
+                # DoDragDrop owns native input. Only flush Qt's posted work here.
+                drag_files(private, lambda: self._prepare_paths(root, signature),
+                           QApplication.sendPostedEvents, _DragInputFilter)
             except Exception as exc:
                 QMessageBox.critical(self.view.window(), tr("无法拖出"), str(exc))
             return

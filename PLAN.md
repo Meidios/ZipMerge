@@ -1,8 +1,8 @@
 # ZipMerge 开发方案
 
 > 多压缩包合并工作台 · Windows 桌面工具
-> 当前规格为 0.1.31，支持 Windows 安装版一键更新和工作区恢复，修复解压进度窗崩溃及波形预览退出卡死。源码采用 MIT 许可证，中英文使用说明见 README.md 和 README.en.md。
-> 最后更新于 2026-12-27
+> 当前规格为 0.1.32，修复切回已播放的音视频时无声、同分辨率视频无法重播，以及从压缩包首次拖出大文件时松键丢失的问题。源码采用 MIT 许可证，中英文使用说明见 README.md 和 README.en.md。
+> 最后更新于 2026-12-28
 
 ---
 
@@ -263,7 +263,9 @@ The waveform ruler uses decoded duration and available label width. Stereo lanes
 
 包内文档与音视频共用可取消的后台提取和会话缓存。Office Open XML 只用内置 7-Zip 读取相关 XML 部件，每个部件最多 12 MiB，正文预览最多约 25 万字符，每张工作表显示前 500 行、64 列内的单元格。只读内容预览不运行宏、重算公式或还原 Word 印刷排版。PDF 每次只渲染所选页面，最长渲染边界为 1600×2200 像素；切换文件或关闭标签即释放文档。
 
-波形解码与分声道峰值计算在低优先级工作线程执行。Windows 的 Qt FFmpeg 播放通过 QAudioBufferOutput 向 QAudioSink 供给设备格式的 PCM，起播先积累约 64 毫秒，首个数据包已达到阈值时等下一包再启动，极短音效在结束标记到达时直接送出。同一媒体重播或定位时保留 QAudioBufferOutput，清空旧 PCM 并丢弃定位前排队的回调。有声视频按相同缓冲时间呈现画面，纯视频直接交给 QVideoWidget。包内媒体尚在提取时按空格会记住播放意图，再按一次可取消。
+波形解码与分声道峰值计算在低优先级工作线程执行。Windows 的 Qt FFmpeg 播放通过 QAudioBufferOutput 向 QAudioSink 供给设备格式的 PCM，起播先积累约 64 毫秒，首个数据包已达到阈值时等下一包再启动，极短音效在结束标记到达时直接送出。有声视频按相同缓冲时间呈现画面，纯视频直接交给 QVideoWidget。包内媒体尚在提取时按空格会记住播放意图，再按一次可取消。
+
+同一媒体重播或定位时保留 QAudioBufferOutput，清空旧 PCM 并丢弃定位前排队的回调。切换素材或重建设备输出时，先解绑并销毁旧 QAudioBufferOutput，再绑定新输出。磁盘文件和缓存命中的包内文件都能立即切换，连续播放 A → B → A 并原地重播 A 时，每次都应输出对应素材的音频。有声视频收到当前文件的有效首帧后即记录显示尺寸，即使与上一文件分辨率相同，播完也应保留重播能力。
 
 **波形实现**：用 `QAudioDecoder` 解出交错 PCM 后按每个声道分别计算峰值桶，mono 绘制单行，stereo 按 L/R 绘制双行；峰值数据按文件哈希缓存，长音频的每个声道分别做多级降采样。预览按需从源包提取单个文件到临时目录并做 LRU 缓存。信息栏固定显示容器格式，声道数与采样率由源文件头或解码格式补齐；WAV 位深直接读取 RIFF/WAVE 头，不能用解码后可能被扩展为 32-bit / float 的 PCM 格式冒充源位深。
 
@@ -314,6 +316,8 @@ The waveform ruler uses decoded duration and available label width. Stereo lanes
 - 「添加压缩包」对话框从上次使用的目录开始（`import/last_dir`）。读取目录期间，Esc、关闭窗口和点击取消都请求中止。工作线程结束后再关闭并释放进度窗。
 
 **Direct drag export:** Windows tree drags use a small standard-library `IDataObject` / `IDropSource` adapter around native OLE `DoDragDrop`. Private `application/x-zipmerge-*` formats preserve existing in-app source import and target-node movement. `QueryGetData` and `EnumFormatEtc` only describe supported formats; they never extract files. The first actual `GetData(CF_HDROP)` request materializes the complete selection through the existing cancellable worker and returns a UTF-16 file list only after success. No empty placeholder files, cursor polling or early incomplete URL list is exposed. The progress window is nonmodal and does not activate; the source window is disabled during preparation and restored afterward. Reentrant or failed/cancelled requests return failure instead of incomplete paths. Windows supplies the format enumerator and Shell copy engine. Only Copy is offered to external consumers; private target-tree payloads retain their existing move behavior. Successful files remain in session `drag-exports/generation-*` directories and identical selections reuse the cache until session close. Whole source archives retain their wrapper; partial selections retain their selected structure; cross-source names use `_2` / `_3`; target selections use the current visible names. Non-Windows/offscreen Qt uses lazy complete URLs without placeholders. Native Shell copy and ABI regressions passed; the user also confirmed a fresh-session first external drop succeeds with complete content. Exhaustive Explorer folder/desktop target combinations remain outside the verified coverage.
+
+Windows 文件夹可能在光标进入时就索取完整文件。首次拖出大文件时，用户可在准备进度结束前松开鼠标，无需再拖一次。准备期间只暂存当前 OLE 捕获窗口的最后一次按住移动和首次松键消息，交还原拖放循环处理。目标已收到松键时不重复投放。取消、失败或捕获窗口改变时不得向其他窗口转发消息。
 
 ### 7.4 目标树操作
 
