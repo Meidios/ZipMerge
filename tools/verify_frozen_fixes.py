@@ -226,9 +226,8 @@ def verify_ui(output, scale):
         def finish():
             assert window.grab().save(str(output / f"light-{scale}.png"))
             verify_update_ui(window, output, scale, "light")
-            completed.append(True)
-            with mock.patch.object(window, "_close_choice", return_value="discard"):
-                window.close()
+            if window.close():
+                completed.append(True)
 
         def light():
             assert window.grab().save(str(output / f"dark-{scale}.png"))

@@ -2793,16 +2793,8 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
       <translation>目錄尚未儲存，暫不可清理</translation>
     </message>
     <message>
-      <source>放弃修改</source>
-      <translation>放棄修改</translation>
-    </message>
-    <message>
       <source>正在统计文件…</source>
       <translation>正在統計檔案…</translation>
-    </message>
-    <message>
-      <source>尚未导出</source>
-      <translation>尚未匯出</translation>
     </message>
     <message>
       <source>仅清理已关闭的 ZipMerge 会话。目录为
@@ -2819,10 +2811,6 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
     <message>
       <source>有 {0} 个会话目录未清理，请检查文件占用和权限。</source>
       <translation>有 {0} 個工作階段目錄未清理，請檢查檔案佔用和權限。</translation>
-    </message>
-    <message>
-      <source>以下会话有未导出的修改。关闭前导出吗？</source>
-      <translation>以下工作階段有未匯出的修改。關閉前匯出嗎？</translation>
     </message>
     <message>
       <source> · 已排除 {0} 项</source>
@@ -3217,10 +3205,6 @@ Windows 不允許應用靜默修改預設程式。選擇“是”後將開啟系
     <message>
       <source>保存工作区或停止任务超时，已中止更新。</source>
       <translation>儲存工作區或停止工作逾時，已中止更新。</translation>
-    </message>
-    <message>
-      <source>工作区已变化，请重新确认关闭。</source>
-      <translation>工作區已變更，請重新確認關閉。</translation>
     </message>
     <message>
       <source>工作区恢复不可用，已中止更新。</source>

@@ -29,7 +29,6 @@ class RecoveryTests(unittest.TestCase):
         settings._store = QSettings(str(self.path / "prefs.ini"), QSettings.Format.IniFormat)
         settings.set_value(KEY_TEMP_ROOT, str(self.path / "temp"))
         self.window = MainWindow(settings, recovery=True, recovery_dir=self.path / "records")
-        self.window._close_choice = lambda tabs: "discard"
         self.addCleanup(self.window.deleteLater)
         self.addCleanup(self.window.close)
         self.window.show()
@@ -93,9 +92,8 @@ class RecoveryTests(unittest.TestCase):
         stages = []
         u = self.window.updates
         u.state_changed.connect(lambda: stages.append(u.state))
-        with patch.object(self.window, "_close_choice", side_effect=AssertionError):
-            ticket = self._update(cached=False)
-            self._wait(lambda: ticket.finish.called)
+        ticket = self._update(cached=False)
+        self._wait(lambda: ticket.finish.called)
         ticket.finish.assert_called_once_with(True)
         self.assertTrue(u.closed)
         self.assertFalse(self.window.isVisible())
@@ -103,7 +101,6 @@ class RecoveryTests(unittest.TestCase):
             self.assertIn(state, stages)
         self.assertEqual(len(self.store.keys()), 2)
         restored = MainWindow(self.window.settings, recovery=True, recovery_dir=self.store.folder)
-        restored._close_choice = lambda tabs: "discard"
         self.addCleanup(restored.deleteLater)
         self.addCleanup(restored.close)
         restored.recovery.offer()
@@ -278,15 +275,15 @@ class RecoveryTests(unittest.TestCase):
         self.store.paths(self.key)[0].write_text(json.dumps(record))
         self.assertIsInstance(self.store.load(self.key)["draft"]["export/level"], int)
 
-    def test_cancel_close_keeps_each_tab(self):
+    def test_closing_tab_only_clears_its_own_recovery_record(self):
         second = self.window.new_tab()
         second.session.new_folder(second.session.root, "second")
         for tab in self.window._workspaces():
             self.manager.save(tab)
         self.flush()
-        with patch.object(self.window, "_close_choice", return_value="cancel"):
-            self.assertFalse(self.window.close())
         self.assertEqual(len(self.store.keys()), 2)
         self.window._close_tab(1)
         self.flush()
         self.assertEqual(self.store.keys(), [self.key])
+        self.assertTrue(self.window.close())
+        self.assertFalse(self.store.keys())

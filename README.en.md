@@ -45,7 +45,7 @@ The virtual tree records source references and output paths, so organizing does 
 | Platform | Windows 10 / 11, x64; primarily tested on Windows 11 |
 | Interface language | Follows Windows by default. Choose Simplified Chinese, Traditional Chinese or English in Settings → General; restart to apply. |
 | Stack | Python 3.13, PySide6 / Qt Widgets, Pillow, and a standalone 7-Zip engine |
-| Current version | [0.1.32 release](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.32) |
+| Current version | [0.1.33 release](https://github.com/Meidios/ZipMerge/releases/tag/v0.1.33) |
 
 RAR is read-only input; creating RAR archives is unsupported. Encrypted RAR, multipart RAR, and recovery records have not received dedicated validation. Audio and video playback depends on the Qt Multimedia FFmpeg backend and the source codec; not every codec is guaranteed to preview.
 
@@ -59,7 +59,7 @@ On Windows installations that support one-click updates, choose **Update now** i
 
 The installer targets the current user and does not require administrator privileges. Manage shell integration in the app settings. On Windows 11, classic context-menu entries appear under **Show more options**. Setting ZipMerge as the default archive handler requires confirmation in Windows settings; it does not silently replace existing defaults.
 
-Temporary delivery archives are removed when their session closes. Use the regular export action for files you want to keep.
+Closing a tab or quitting ZipMerge discards unexported changes without prompting and removes temporary delivery archives. Export anything you want to keep before closing.
 
 ZipMerge checks sources and disk space before export. It tests the candidate archive and compares its contents with the approved file list before committing it. You can copy the same entry to several folders. If the destination points to a source archive, increment the version or choose another path.
 

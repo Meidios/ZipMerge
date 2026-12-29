@@ -511,45 +511,9 @@ class MainWindow(QMainWindow):
             if tab.export_bar is not sender:
                 tab.export_bar.refresh_library()
 
-    def _close_choice(self, pending):
-        box = QMessageBox(QMessageBox.Icon.Warning, tr("尚未导出"),
-                          tr("以下会话有未导出的修改。关闭前导出吗？"), parent=self)
-        box.setTextFormat(Qt.TextFormat.PlainText)
-        box.setInformativeText("\n".join(tab.session.name for tab in pending))
-        box.setDetailedText("\n".join(str(tab.export_bar.target_path()) for tab in pending))
-        export = box.addButton(tr("导出"), QMessageBox.ButtonRole.AcceptRole)
-        discard = box.addButton(tr("放弃修改"), QMessageBox.ButtonRole.DestructiveRole)
-        cancel = box.addButton(tr("取消"), QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(cancel)
-        box.setEscapeButton(cancel)
-        box.exec()
-        if box.clickedButton() is export:
-            return "export"
-        return "discard" if box.clickedButton() is discard else "cancel"
-
-    def _confirm_close(self, tabs):
-        pending = [tab for tab in tabs if tab.dirty]
-        if not pending:
-            return True
-        before = self._session_snapshot()
-        choice = self._close_choice(pending)
-        # A modal prompt still processes Explorer requests. Never apply an
-        # earlier discard/export choice to a different set of edits.
-        if before != self._session_snapshot():
-            self.statusBar().showMessage(tr("工作区已变化，请重新确认关闭。"), 8000)
-            return False
-        if choice != "export":
-            return choice == "discard"
-        for tab in pending:
-            self._tabs.setCurrentWidget(tab)
-            tab.export_bar.request_export()
-            if tab.dirty:
-                return False
-        return not any(tab.dirty for tab in tabs)
-
     def _close_tab(self, index: int) -> None:
         tab = self._tabs.widget(index)
-        if tab is None or not self._confirm_close([tab]):
+        if tab is None:
             return
         if self.recovery:
             self.recovery.finish(tab)
@@ -1184,9 +1148,6 @@ class MainWindow(QMainWindow):
                 return
         if not self._closing_for_update and self.restart.ticket:
             self.restart.cancel()
-            event.ignore()
-            return
-        if not self._closing_for_update and not self._confirm_close(self._workspaces()):
             event.ignore()
             return
         if self.recovery and not self.recovery.closed:

@@ -31,7 +31,6 @@ class BatchRenameUITests(unittest.TestCase):
         self.window = MainWindow(settings=settings)
         self.addCleanup(self.window.deleteLater)
         self.addCleanup(self.window.close)
-        self.addCleanup(setattr, self.window, "_close_choice", lambda pending: "discard")
         self.session = self.window.current_tab().session
         self.panel = self.window.current_tab().target_panel
         # Offscreen QtTest can leave its synthetic Ctrl modifier active after a

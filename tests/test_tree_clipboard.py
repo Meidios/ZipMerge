@@ -29,7 +29,6 @@ class TreeShortcutTests(unittest.TestCase):
         self.w = MainWindow(settings)
         self.addCleanup(self.w.deleteLater)
         self.addCleanup(self.w.close)
-        self.addCleanup(setattr, self.w, "_close_choice", lambda pending: "discard")
         self.addCleanup(self.app.clipboard().clear)
         self.w.show()
         self.tab = self.w.current_tab()
@@ -123,8 +122,7 @@ class TreeShortcutTests(unittest.TestCase):
             self.chord(Qt.Key.Key_V)
             self.assertEqual([n.name for n in dest.children], ["对白"])
             self.assertIsNot(dest.children[0], self.folder)
-            with patch.object(self.w, "_close_choice", return_value="discard"):
-                self.w._close_tab(0)
+            self.w._close_tab(0)
             self.assertTrue(path.is_dir())
 
     def test_copy_folder_with_repeated_member(self):

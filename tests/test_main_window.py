@@ -95,7 +95,6 @@ class MainWindowTests(unittest.TestCase):
         self.window = MainWindow(settings=self.settings, theme=self.theme)
         self.addCleanup(self.window.deleteLater)
         self.addCleanup(self.window.close)
-        self.addCleanup(setattr, self.window, "_close_choice", lambda pending: "discard")
 
     def test_saved_shortcuts_update_existing_tabs_new_tabs_and_real_input(self):
         from zipmerge.ui.settings_dialog import SettingsDialog
@@ -302,32 +301,23 @@ class MainWindowTests(unittest.TestCase):
         w.new_tab()
         self.assertEqual(len({tab.session.name for tab in w._workspaces()}), 3)
 
-    def test_close_guards_export_failure_undo_and_multiple_sessions(self):
+    def test_export_status_tracks_failure_undo_and_draft_changes(self):
         w = self.window
         a = w.current_tab()
         a.session.new_folder(a.session.root, "甲")
         self.assertTrue(w._tabs.tabText(0).endswith("*"))
-        with mock.patch.object(w, "_close_choice", return_value="cancel"):
-            w._close_tab(0)
-        self.assertIs(a, w.current_tab())
-        b = w.new_tab()
-        b.session.new_folder(b.session.root, "乙")
-        with mock.patch.object(w, "_close_choice", return_value="export") as ask, \
-             mock.patch("zipmerge.ui.main_window.run_export_dialog", side_effect=[object(), None]):
-            self.assertFalse(w.close())
-            ask.assert_called_once_with([a, b])
+        with mock.patch("zipmerge.ui.main_window.run_export_dialog", side_effect=[None, object()]):
+            a.export_bar.request_export()
+            self.assertTrue(a.dirty)
+            a.export_bar.request_export()
         self.assertFalse(a.dirty)
-        self.assertTrue(b.dirty)
-        self.assertEqual(w._tabs.count(), 2)
+        self.assertFalse(w._tabs.tabText(0).endswith("*"))
         a.session.new_folder(a.session.root, "另一个")
         self.assertTrue(a.dirty)
         a.session.undo.undo()
         self.assertFalse(a.dirty)
         a.export_bar._project_edit.setText("改名")
         self.assertTrue(a.dirty)
-        with mock.patch.object(w, "_close_choice", return_value="discard"):
-            w._close_tab(1)
-        self.assertEqual(w._tabs.count(), 1)
 
     def test_reattach_and_reveal_without_relisting(self):
         from zipmerge.engine.sevenzip import ArchiveListing, ArchiveEntry
@@ -522,20 +512,23 @@ class MainWindowTests(unittest.TestCase):
             self.assertTrue(field.accessibleName())
             self.assertTrue(field.toolTip())
 
-    def test_confirm_close_does_not_discard_new_explorer_request(self):
+    def test_dirty_tab_and_window_close_without_prompt_or_export(self):
         window = self.window
+        window.show()
         first = window.current_tab()
-        first.session.new_folder(first.session.root, "待交付")
         second = window.new_tab()
-
-        def change_while_open(pending):
-            self.assertEqual(pending, [first])
-            second.session.new_folder(second.session.root, "新请求")
-            return "discard"
-
-        with mock.patch.object(window, "_close_choice", side_effect=change_while_open):
-            self.assertFalse(window._confirm_close(window._workspaces()))
-        self.assertTrue(second.dirty)
+        third = window.new_tab()
+        for tab in (first, second, third):
+            tab.session.new_folder(tab.session.root, "待交付")
+            self.assertTrue(tab.dirty)
+        with mock.patch("zipmerge.ui.main_window.QMessageBox") as message, \
+             mock.patch("zipmerge.ui.main_window.run_export_dialog") as export:
+            window._tabs.tabCloseRequested.emit(1)
+            self.assertEqual(window._workspaces(), [first, third])
+            self.assertTrue(window.close())
+            self.assertFalse(window.isVisible())
+            self.assertFalse(message.mock_calls)
+            export.assert_not_called()
 
     def test_install_requires_allowed_close_and_a_fresh_verification(self):
         from PySide6.QtCore import QStandardPaths

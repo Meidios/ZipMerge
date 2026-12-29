@@ -2793,16 +2793,8 @@ Size: {0}</translation>
       <translation>Save the folder change before cleaning up.</translation>
     </message>
     <message>
-      <source>放弃修改</source>
-      <translation>Discard changes</translation>
-    </message>
-    <message>
       <source>正在统计文件…</source>
       <translation>Counting files…</translation>
-    </message>
-    <message>
-      <source>尚未导出</source>
-      <translation>Unexported changes</translation>
     </message>
     <message>
       <source>仅清理已关闭的 ZipMerge 会话。目录为
@@ -2819,10 +2811,6 @@ Remove {1} files (about {2})?</translation>
     <message>
       <source>有 {0} 个会话目录未清理，请检查文件占用和权限。</source>
       <translation>Could not clean up {0} session folders. Check file locks and permissions.</translation>
-    </message>
-    <message>
-      <source>以下会话有未导出的修改。关闭前导出吗？</source>
-      <translation>Export changes in these sessions before closing?</translation>
     </message>
     <message>
       <source> · 已排除 {0} 项</source>
@@ -3217,10 +3205,6 @@ Remove {1} files (about {2})?</translation>
     <message>
       <source>保存工作区或停止任务超时，已中止更新。</source>
       <translation>Saving your workspace or stopping tasks timed out. The update was stopped.</translation>
-    </message>
-    <message>
-      <source>工作区已变化，请重新确认关闭。</source>
-      <translation>Your workspace changed. Please confirm closing again.</translation>
     </message>
     <message>
       <source>工作区恢复不可用，已中止更新。</source>

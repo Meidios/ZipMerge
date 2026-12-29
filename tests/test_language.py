@@ -102,6 +102,5 @@ class LanguageTests(unittest.TestCase):
                         self.assertEqual(tab.export_bar._template, DEFAULT_TEMPLATE)
                         self.assertIn("对白.wav", tr("文件不存在：{0}", "对白.wav"))
                     finally:
-                        with patch.object(new, "_close_choice", return_value="discard"):
-                            new.close()
+                        new.close()
                         new.deleteLater()
